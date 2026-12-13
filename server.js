@@ -7,7 +7,7 @@ const scrypt = promisify(crypto.scrypt);
 
 const PORT = process.env.PORT || 3000;
 // Только эти файлы отдаются браузеру
-const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'game.js'];
+const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'game.js'];
 // убираем пробелы, кавычки и «ИМЯ=», если они попали в значение при копировании
 const env = (name) => (process.env[name] || '').trim()
   .replace(new RegExp('^' + name + '\\s*=\\s*'), '').replace(/^["']|["']$/g, '').trim();
@@ -167,6 +167,9 @@ async function api(req, res, url) {
     return send(res, 200, { token, user: publicUser(user) });
   }
 
+  // сколько людей сейчас в игре (без обращения к базе)
+  if (req.method === 'GET' && url === '/api/online') return send(res, 200, { obby: players.size });
+
   const session = await auth(req.headers.authorization);
   if (!session) return send(res, 401, { error: 'Нужно войти заново' });
   const { key, user, token } = session;
@@ -238,7 +241,7 @@ function drop(socket, code) {
 }
 
 const num = (v) => (Number.isFinite(v) ? Math.max(-500, Math.min(500, v)) : 0);
-const cleanState = (s) => ({ x: num(s?.x), y: num(s?.y), z: num(s?.z), yaw: num(s?.yaw), moving: s?.moving === true, ground: s?.ground === true });
+const cleanState = (s) => ({ x: num(s?.x), y: num(s?.y), z: num(s?.z), yaw: num(s?.yaw), vy: num(s?.vy), moving: s?.moving === true, ground: s?.ground === true });
 
 async function onMessage(socket, m) {
   const p = players.get(socket);

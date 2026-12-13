@@ -10,12 +10,19 @@ function createRenderer(canvas) {
   const prog = gl.createProgram();
   gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
     attribute vec3 p; attribute vec3 n;
-    uniform mat4 vp; uniform vec3 pos, size; uniform vec4 model; uniform float scale; uniform vec2 swing;
+    uniform mat4 vp; uniform vec3 pos, size; uniform vec4 model; uniform float scale; uniform vec4 joint;
     varying float light;
     void main(){
       vec3 v = p * size + pos, m = n;
-      float c = cos(swing.x), s = sin(swing.x), y = v.y - swing.y;
-      v = vec3(v.x, swing.y + c*y - s*v.z, s*y + c*v.z);
+      // joint: мах вперёд-назад, отведение в сторону, точка вращения x и y
+      float c = cos(joint.y), s = sin(joint.y);
+      vec2 d = v.xy - joint.zw;
+      v.xy = joint.zw + vec2(c*d.x - s*d.y, s*d.x + c*d.y);
+      m.xy = vec2(c*m.x - s*m.y, s*m.x + c*m.y);
+      c = cos(joint.x); s = sin(joint.x);
+      float y = v.y - joint.w;
+      v = vec3(v.x, joint.w + c*y - s*v.z, s*y + c*v.z);
+      m = vec3(m.x, c*m.y - s*m.z, s*m.y + c*m.z);
       v *= scale;
       c = cos(model.w); s = sin(model.w);
       v = vec3(c*v.x + s*v.z, v.y, -s*v.x + c*v.z) + model.xyz;
@@ -44,38 +51,39 @@ function createRenderer(canvas) {
     gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 24, off);
   }
   const U = {};
-  for (const n of ['vp','pos','size','model','scale','swing','color']) U[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['vp','pos','size','model','scale','joint','color']) U[n] = gl.getUniformLocation(prog, n);
   gl.enable(gl.DEPTH_TEST);
 
   const cache = {};
   const rgb = (h) => cache[h] ||= [1, 3, 5].map((i) => parseInt(h.slice(i, i+2), 16) / 255);
 
-  function box(b, x = 0, y = 0, z = 0, yaw = 0, scale = 1, angle = 0) {
+  function box(b, x = 0, y = 0, z = 0, yaw = 0, scale = 1, swing = 0, roll = 0) {
     gl.uniform3fv(U.pos, b.pos);
     gl.uniform3fv(U.size, b.size);
     gl.uniform3fv(U.color, rgb(b.color));
     gl.uniform4f(U.model, x, y, z, yaw);
     gl.uniform1f(U.scale, scale);
-    gl.uniform2f(U.swing, angle, b.pivot || 0);
+    gl.uniform4f(U.joint, swing, roll, b.pivot?.[0] || 0, b.pivot?.[1] || 0);
     gl.drawArrays(gl.TRIANGLES, 0, 36);
   }
 
   return {
     // камера смотрит из eye в target; zoom: чем больше, тем крупнее
-    begin(eye, target, zoom) {
+    // overlay: рисовать поверх уже нарисованного (руки от первого лица)
+    begin(eye, target, zoom, near = 0.5, overlay = false) {
       const dpr = Math.min(devicePixelRatio || 1, 2);
       const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
       if (!w || !h) return null;
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       gl.viewport(0, 0, w, h);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.clear(overlay ? gl.DEPTH_BUFFER_BIT : gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const norm = (v) => { const l = Math.hypot(...v) || 1; return v.map((c) => c / l); };
       const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
       const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
       const f = norm(target.map((c, i) => c - eye[i]));
       const r = norm(cross(f, [0, 1, 0])), u = cross(r, f);
       const aspect = w / h, fy = zoom, fx = zoom / aspect;
-      const near = 0.5, far = 250, A = (far + near) / (far - near), B = -2 * far * near / (far - near);
+      const far = 250, A = (far + near) / (far - near), B = -2 * far * near / (far - near);
       // матрица по столбцам: проекция * вид
       const m = [];
       for (let i = 0; i < 3; i++) m.push(fx * r[i], fy * u[i], A * f[i], f[i]);
@@ -88,8 +96,10 @@ function createRenderer(canvas) {
       };
     },
     box,
-    avatar(boxes, x, y, z, yaw, scale, walk = 0) {
-      for (const b of boxes) box(b, x, y, z, yaw, scale, walk * (b.side || 0));
+    // pose: углы рук и ног, spread — насколько руки разведены в стороны
+    avatar(boxes, x, y, z, yaw, scale, pose) {
+      for (const b of boxes)
+        box(b, x, y, z, yaw, scale, pose?.[b.limb] || 0, b.limb?.endsWith('a') ? b.side * (pose?.spread || 0) : 0);
     }
   };
 }
@@ -98,16 +108,18 @@ function createRenderer(canvas) {
 function buildAvatar(a) {
   const out = [];
   const box = (x, y, z, w, h, d, color, extra) => out.push({ pos: [x,y,z], size: [w,h,d], color, ...extra });
+  const head = { head: true }; // эти части не видны самому игроку от первого лица
   const { skin, colors } = a;
-  const leg = (s) => ({ pivot: 2, side: s });
-  const arm = (s) => ({ pivot: 3.7, side: -s });
+  const leg = (s) => ({ limb: s < 0 ? 'll' : 'rl', side: s, pivot: [s*0.51, 2] });
+  const arm = (s) => ({ limb: s < 0 ? 'la' : 'ra', side: s, pivot: [s*1.3, 3.7] });
 
   for (const s of [-1, 1]) {
     box(s*0.51, 1, 0, 0.98, 2, 1, skin.legs, leg(s));
     box(s*1.52, 3, 0, 0.98, 2, 1, skin.arms, arm(s));
   }
   box(0, 3, 0, 2, 2, 1, skin.torso);
-  box(0, 4.68, 0, 1.3, 1.3, 1.3, skin.head);
+  box(0, 4.68, 0, 1.3, 1.3, 1.3, skin.head, head);
+  let from = out.length;
   for (const s of [-1, 1]) {
     box(s*0.27, 4.82, 0.66, 0.18, 0.28, 0.04, '#241a14');
     box(s*0.31, 4.9, 0.685, 0.06, 0.08, 0.02, '#ffffff');
@@ -115,6 +127,7 @@ function buildAvatar(a) {
     box(s*0.21, 4.45, 0.66, 0.08, 0.08, 0.04, '#241a14');
   }
   box(0, 4.39, 0.66, 0.36, 0.08, 0.04, '#241a14');
+  for (const part of out.slice(from)) part.head = true;
 
   if (a.pants) {
     const c = colors[a.pants], long = a.pants === 'jeans';
@@ -138,6 +151,7 @@ function buildAvatar(a) {
       }
     }
   }
+  from = out.length;
   if (a.hat) {
     const c = colors.ushanka, fur = '#e8dcc4';
     box(0, 5.43, 0, 1.46, 0.42, 1.46, c);
@@ -150,6 +164,7 @@ function buildAvatar(a) {
     box(0, 4.95, -0.74, 1.4, 0.7, 0.14, c);
     box(0, 5.42, 0.8, 0.18, 0.18, 0.04, '#d8333a');
   }
+  for (const part of out.slice(from)) part.head = true;
   return out;
 }
 

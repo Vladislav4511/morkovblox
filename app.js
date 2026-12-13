@@ -79,6 +79,7 @@ function enter(u) {
 function openPage(name) {
   $$('.page').forEach((p) => p.hidden = p.id !== name);
   $$('nav button').forEach((b) => b.classList.toggle('on', b.dataset.page === name));
+  showOnline();
   if (name === 'catalog') {
     view ||= createAvatarView($('#view'));
     if (view) view.set(user.avatar);
@@ -174,10 +175,20 @@ canvas.onpointermove = (e) => {
 canvas.onpointerup = canvas.onpointercancel = () => lastX = null;
 
 /* ---------- Игры ---------- */
+const plural = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'игрок' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'игрока' : 'игроков');
+async function showOnline() {
+  if (!user || $('#home').hidden || document.hidden) return;
+  try {
+    const { obby } = await api('/api/online');
+    $('#online').textContent = `${obby} ${plural(obby)} на сервере`;
+  } catch { $('#online').textContent = 'Нет связи с сервером'; }
+}
+setInterval(showOnline, 3000);
 $('#playObby').onclick = () => {
   flush(); // чтобы другие увидели свежий скин
   Obby.start({
     token, avatar: user.avatar, settings: user.settings, notify: toast,
+    onStop: () => setTimeout(showOnline, 500),
     onSettings() {
       $('#sens').value = user.settings.sensitivity;
       $('#sensOut').textContent = (+user.settings.sensitivity).toFixed(1);

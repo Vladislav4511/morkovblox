@@ -20,13 +20,14 @@ const Obby = (() => {
     decor.push({ pos: [x, y, z], size: [6, 1.4, 3], color: '#f4f8ff' }, { pos: [x+1, y+1.1, z], size: [3, 1, 2.2], color: '#f4f8ff' });
 
   let r = null, active = false, frame = 0, last = 0, acc = 0, me, camYaw, camPitch, won, startTime;
-  let myBoxes, ws = null, myId = null, sendTimer, retryTimer, opts;
+  let myPose, ws = null, myId = null, sendTimer, retryTimer, opts;
   const others = new Map(), keys = new Set(), joy = { id: null, x: 0, y: 0 };
   let jumpHeld = false, look = null;
 
   function respawn() {
-    me = { x: (Math.random() - 0.5) * 3, y: 0, z: -1, vy: 0, yaw: 0, ground: true, walk: 0, moving: false };
-    camYaw = 0; camPitch = 0.42; won = false; startTime = performance.now();
+    me = { x: (Math.random() - 0.5) * 6, y: 0, z: -2.5 + Math.random() * 2, vy: 0, yaw: 0, ground: true, moving: false };
+    myPose = createPose();
+    camYaw = 0; camPitch = 0.22; won = false; startTime = performance.now();
     $('#win').hidden = true;
   }
 
@@ -47,7 +48,7 @@ const Obby = (() => {
     const s = Math.sin(camYaw), c = Math.cos(camYaw);
     const vx = (-c * ix - s * iy) * SPEED, vz = (s * ix - c * iy) * SPEED;
     me.moving = len > 0.1;
-    if (me.moving) { me.yaw = Math.atan2(vx, vz); me.walk += dt * 11; }
+    me.yaw = camYaw; // тело всегда смотрит туда же, куда камера
 
     if (me.ground && (jumpHeld || keys.has('Space') || keys.has('Enter') || keys.has('NumpadEnter'))) me.vy = JUMP;
     me.vy -= GRAVITY * dt;
@@ -76,8 +77,6 @@ const Obby = (() => {
   }
 
   /* ---------- Рисование ---------- */
-  const walkAngle = (moving, ground, phase) => !ground ? 0.5 : moving ? Math.sin(phase) * 0.7 : 0;
-
   function tagFor(p, project) {
     const at = project && project([p.x, p.y + 2.35, p.z]);
     p.tag.hidden = !at;
@@ -85,32 +84,35 @@ const Obby = (() => {
   }
 
   function draw(dt) {
-    const target = [me.x, Math.max(me.y, -3) + 1.6, me.z];
-    const d = 10, cp = Math.cos(camPitch);
-    const eye = [target[0] - Math.sin(camYaw)*cp*d, target[1] + Math.sin(camPitch)*d, target[2] - Math.cos(camYaw)*cp*d];
+    animate(myPose, dt, me);
+    const eye = [me.x, me.y + 1.6 + myPose.bob, me.z];
+    const cp = Math.cos(camPitch);
+    const target = [eye[0] + Math.sin(camYaw) * cp, eye[1] - Math.sin(camPitch), eye[2] + Math.cos(camYaw) * cp];
     const aspect = canvas.clientWidth / canvas.clientHeight;
-    const project = r.begin(eye, target, 1.75 * Math.min(1, 0.35 + aspect * 0.8));
+    const zoom = Math.min(1.25, Math.max(0.75, aspect * 1.6));
+    const project = r.begin(eye, target, zoom, 0.1);
     if (!project) return;
     for (const b of solids) r.box(b);
     for (const b of decor) r.box(b);
-    r.avatar(myBoxes, me.x, me.y, me.z, me.yaw, SCALE, walkAngle(me.moving, me.ground, me.walk));
     const k = Math.min(1, dt * 14);
     for (const p of others.values()) {
       const t = p.to;
       if (Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) > 8) Object.assign(p, { x: t.x, y: t.y, z: t.z });
       p.x += (t.x - p.x) * k; p.y += (t.y - p.y) * k; p.z += (t.z - p.z) * k;
       p.yaw += Math.atan2(Math.sin(t.yaw - p.yaw), Math.cos(t.yaw - p.yaw)) * k;
-      p.walk += dt * 11;
-      r.avatar(p.boxes, p.x, p.y, p.z, p.yaw, SCALE, walkAngle(t.moving, t.ground, p.walk));
+      animate(p.pose, dt, t);
+      // того, кто стоит прямо в тебе, не рисуем, чтобы не закрывал весь экран
+      if (Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) < 0.8) { p.tag.hidden = true; continue; }
+      r.avatar(p.boxes, p.x, p.y + p.pose.bob, p.z, p.yaw, SCALE, p.pose);
       tagFor(p, project);
     }
   }
 
   function loop(now) {
     if (!active) return;
-    acc += Math.min(0.1, (now - last) / 1000);
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
     last = now;
+    acc += dt;
     while (acc >= STEP) { step(STEP); acc -= STEP; }
     draw(dt);
     frame = requestAnimationFrame(loop);
@@ -118,7 +120,7 @@ const Obby = (() => {
 
   /* ---------- Мультиплеер ---------- */
   const state = () => ({ x: +me.x.toFixed(2), y: +me.y.toFixed(2), z: +me.z.toFixed(2),
-    yaw: +me.yaw.toFixed(2), moving: me.moving, ground: me.ground });
+    yaw: +me.yaw.toFixed(2), vy: +me.vy.toFixed(1), moving: me.moving, ground: me.ground });
 
   function removePlayer(id) {
     others.get(id)?.tag.remove();
@@ -128,7 +130,7 @@ const Obby = (() => {
     removePlayer(p.id);
     const tag = document.createElement('span');
     tag.textContent = p.nick; tags.append(tag);
-    others.set(p.id, { ...p.state, to: p.state, walk: 0, tag, boxes: buildAvatar(p.avatar) });
+    others.set(p.id, { ...p.state, to: p.state, pose: createPose(), tag, boxes: buildAvatar(p.avatar) });
   }
   function connect() {
     ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
@@ -180,7 +182,7 @@ const Obby = (() => {
     if (!look || e.pointerId !== look.id) return;
     const k = 0.006 * opts.settings.sensitivity;
     camYaw -= (e.clientX - look.x) * k;
-    camPitch = Math.min(1.2, Math.max(0.05, camPitch + (e.clientY - look.y) * k));
+    camPitch = Math.min(1.35, Math.max(-1.35, camPitch + (e.clientY - look.y) * k));
     look.x = e.clientX; look.y = e.clientY;
   };
   canvas.onpointerup = canvas.onpointercancel = () => look = null;
@@ -209,7 +211,6 @@ const Obby = (() => {
     r ||= createRenderer(canvas);
     if (!r) return options.notify('Этот браузер не поддерживает 3D (WebGL)');
     opts = options; active = true;
-    myBoxes = buildAvatar(opts.avatar);
     root.hidden = false; $('#menu').hidden = true;
     $('#gameSens').value = opts.settings.sensitivity;
     $('#gameSensOut').textContent = (+opts.settings.sensitivity).toFixed(1);
@@ -233,6 +234,7 @@ const Obby = (() => {
     [...others.keys()].forEach(removePlayer);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     root.hidden = true;
+    opts.onStop?.();
   }
 
   return { start, stop, debug: () => ({ me, keys, others, won, solids }) };
