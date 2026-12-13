@@ -1,35 +1,31 @@
-/* Обби: бег и прыжки по 12 блокам. Все, кто зашёл в игру, видят друг друга */
+/* Обби от первого лица. Все, кто зашёл в игру, видят друг друга */
 const Obby = (() => {
   const $ = (s) => document.querySelector(s);
-  const root = $('#obby'), canvas = $('#world'), tags = $('#tags');
+  const root = $('#obby'), canvas = $('#world'), tags = $('#tags'), loader = $('#loader');
   const SCALE = 0.34, HALF = 0.36, HEIGHT = 1.8, SPEED = 6, JUMP = 8.5, GRAVITY = 24, STEP = 1 / 120;
+  const LOADING = 3000;
 
-  /* ---------- Уровень ---------- */
-  const solids = [], decor = [];
-  const solid = (x, top, z, w, h, d, color, extra) =>
-    solids.push({ pos: [x, top - h/2, z], size: [w, h, d], color, ...extra });
-  solid(0, 0, 0, 10, 1, 10, '#54b866');
-  const path = [[0,0,8],[1.4,.3,12],[0,.6,16.2],[-1.6,.6,20.4],[-1.6,1.2,24.4],[0,1.5,28.4],
-                [1.8,1.5,32.6],[1.8,2.1,36.6],[.4,2.4,40.6],[-1.4,2.1,44.8],[-1.4,2.7,48.8],[0,3,52.8]];
-  const palette = ['#f4781f', '#e8505b', '#8e6cc9', '#3f8fd6'];
-  path.forEach(([x, y, z], i) => solid(x, y, z, 2.2, 0.6, 2.2, palette[i % 4]));
-  solid(0, 3, 58.7, 6, 1, 6, '#f5c542', { finish: true });
-  for (const s of [-1, 1]) decor.push({ pos: [s*2.6, 5, 60.6], size: [0.4, 4, 0.4], color: '#ffffff' });
-  decor.push({ pos: [0, 6.6, 60.6], size: [5.6, 1, 0.3], color: '#e8505b' });
-  for (const [x, y, z] of [[-14,9,12],[16,12,28],[-18,14,46],[13,8,62],[-8,13,74]])
-    decor.push({ pos: [x, y, z], size: [6, 1.4, 3], color: '#f4f8ff' }, { pos: [x+1, y+1.1, z], size: [3, 1, 2.2], color: '#f4f8ff' });
-
-  let r = null, active = false, frame = 0, last = 0, acc = 0, me, camYaw, camPitch, won, startTime;
-  let myPose, ws = null, myId = null, sendTimer, retryTimer, opts;
+  let r = null, active = false, busy = false, frame = 0, last = 0, acc = 0, me, camYaw, camPitch, won, cp;
+  let ws = null, sendTimer, retryTimer, loadTimer, noteTimer, timeShift = 0, opts;
   const others = new Map(), keys = new Set(), joy = { id: null, x: 0, y: 0 };
   let jumpHeld = false, look = null;
+  const now = () => (Date.now() + timeShift) / 1000; // общее время, чтобы препятствия совпадали у всех
 
-  function respawn() {
-    me = { x: (Math.random() - 0.5) * 6, y: 0, z: -2.5 + Math.random() * 2, vy: 0, yaw: 0, ground: true, moving: false };
-    myPose = createPose();
-    camYaw = 0; camPitch = 0.22; won = false; startTime = performance.now();
-    $('#win').hidden = true;
+  function hud() { $('#level').textContent = `Уровень ${Level.checkpoints[cp].level} из 5`; }
+  function note(text) {
+    $('#note').textContent = text;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => $('#note').textContent = '', 1600);
   }
+  function respawn() {
+    const c = Level.checkpoints[cp];
+    const spread = cp === 0 ? 6 : 2;
+    me = { x: c.x + (Math.random() - 0.5) * spread, y: c.y, z: c.z, vy: 0, yaw: 0, ground: true, moving: false, slide: 0 };
+    camYaw = 0; camPitch = 0.22;
+    hud();
+  }
+  function restart() { cp = 0; won = false; $('#win').hidden = true; respawn(); }
+  function die(text) { note(text); respawn(); }
 
   /* ---------- Физика ---------- */
   const hit = (b) =>
@@ -37,7 +33,13 @@ const Obby = (() => {
     Math.abs(me.z - b.pos[2]) < HALF + b.size[2]/2 &&
     me.y < b.pos[1] + b.size[1]/2 - 1e-4 && me.y + HEIGHT > b.pos[1] - b.size[1]/2 + 1e-4;
 
-  function step(dt) {
+  function spinnerHit(t) {
+    const s = Level.spinner, a = Level.spinnerAngle(t), dx = me.x - s.x, dz = me.z - s.z;
+    const along = dx * Math.cos(a) - dz * Math.sin(a), side = dx * Math.sin(a) + dz * Math.cos(a);
+    return Math.abs(along) < s.length/2 && Math.abs(side) < 0.25 + HALF * 0.8 && me.y < s.y + 0.75 && me.y + HEIGHT > s.y + 0.25;
+  }
+
+  function step(dt, t) {
     let ix = joy.x, iy = joy.y;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
     if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
@@ -45,35 +47,71 @@ const Obby = (() => {
     if (keys.has('KeyS') || keys.has('ArrowDown')) iy += 1;
     const len = Math.hypot(ix, iy);
     if (len > 1) { ix /= len; iy /= len; }
-    const s = Math.sin(camYaw), c = Math.cos(camYaw);
-    const vx = (-c * ix - s * iy) * SPEED, vz = (s * ix - c * iy) * SPEED;
-    me.moving = len > 0.1;
-    me.yaw = camYaw; // тело всегда смотрит туда же, куда камера
+    const jumping = jumpHeld || keys.has('Space') || keys.has('Enter') || keys.has('NumpadEnter');
 
-    if (me.ground && (jumpHeld || keys.has('Space') || keys.has('Enter') || keys.has('NumpadEnter'))) me.vy = JUMP;
-    me.vy -= GRAVITY * dt;
+    const w = Level.water, ramp = Level.ramp;
+    const swimming = Math.abs(me.x) < w.x && me.z > w.z0 && me.z < w.z1 && me.y < w.surface - 0.2;
+    const speed = swimming ? 3.8 : SPEED;
+    const s = Math.sin(camYaw), c = Math.cos(camYaw);
+    let vx = (-c * ix - s * iy) * speed, vz = (s * ix - c * iy) * speed;
+    if (me.slide) vz = me.slide; // на горке несёт вперёд, можно только рулить
+    me.moving = len > 0.1;
+    me.yaw = camYaw;
+
+    if (swimming) {
+      const float = w.surface - 1.1;
+      me.vy += ((float - me.y) * 30 - me.vy * 6) * dt;
+      if (jumping && me.y < float + 0.3) me.vy = 9.5;
+    } else {
+      if (me.ground && jumping && !me.slide) me.vy = JUMP;
+      me.vy -= GRAVITY * dt;
+    }
 
     for (const [axis, i, delta] of [['x', 0, vx * dt], ['z', 2, vz * dt]]) {
       me[axis] += delta;
-      for (const b of solids) if (hit(b)) me[axis] = b.pos[i] - Math.sign(delta) * (b.size[i]/2 + HALF);
+      for (const b of Level.solids) if (hit(b)) me[axis] = b.pos[i] - Math.sign(delta) * (b.size[i]/2 + HALF);
     }
     me.y += me.vy * dt;
     me.ground = false;
-    for (const b of solids) {
+    for (const b of Level.solids) {
       if (!hit(b)) continue;
-      if (me.vy <= 0) {
-        me.y = b.pos[1] + b.size[1]/2; me.ground = true;
-        if (b.finish && !won) win();
-      } else me.y = b.pos[1] - b.size[1]/2 - HEIGHT;
+      if (me.vy <= 0) { me.y = b.pos[1] + b.size[1]/2; me.ground = true; }
+      else me.y = b.pos[1] - b.size[1]/2 - HEIGHT;
       me.vy = 0;
     }
-    if (me.y < -9) { const w = won, t = startTime; respawn(); if (!w) startTime = t; }
+
+    // горка
+    // скат начинается, когда игрок целиком сошёл с площадки, иначе он врезается в её край
+    const top = ramp.z0 + HALF;
+    const onRampArea = me.z > top && me.z < ramp.z1 && Math.abs(me.x - ramp.x) < ramp.w/2 + 0.6;
+    const rampY = ramp.y0 + (ramp.y1 - ramp.y0) * (me.z - top) / (ramp.z1 - top);
+    if (onRampArea && me.vy <= 0 && me.y <= rampY + (me.slide ? 0.4 : 0.05) && me.y > rampY - 1.5) {
+      me.y = rampY; me.vy = 0; me.ground = true;
+      me.x = Math.max(ramp.x - ramp.w/2 + HALF, Math.min(ramp.x + ramp.w/2 - HALF, me.x));
+      me.slide = Math.min(16, (me.slide || 6) + 10 * dt);
+    } else me.slide = 0;
+
+    // опасности
+    if (Level.still.some(hit) || Level.moverBoxes(t).some(hit)) return die('Задел препятствие!');
+    if (Level.fishBoxes(t).some(hit)) return die('Тебя задела рыбка!');
+    if (spinnerHit(t)) return die('Сбила палка!');
+    if (me.y < Math.min(Level.checkpoints[cp].y, Level.checkpoints[cp + 1]?.y ?? 0) - 9) return die('Упал!');
+
+    // чекпоинты открываются по порядку
+    const next = Level.checkpoints[cp + 1];
+    if (next && me.ground && !me.slide && me.z >= next.z - 2 && me.y > next.y - 0.2) {
+      const newLevel = next.level !== Level.checkpoints[cp].level;
+      cp++; hud();
+      note(newLevel ? `Уровень ${next.level}! Чекпоинт сохранён` : 'Чекпоинт!');
+    }
+    if (!won && cp === Level.checkpoints.length - 1 && me.ground && me.z >= Level.finishZ) win();
   }
 
   function win() {
     won = true;
-    $('#winTime').textContent = ((performance.now() - startTime) / 1000).toFixed(1);
+    $('#reward').textContent = 'Начисляю морковку…';
     $('#win').hidden = false;
+    sendWs({ type: 'win', state: state() });
   }
 
   /* ---------- Рисование ---------- */
@@ -83,24 +121,47 @@ const Obby = (() => {
     if (at) p.tag.style.transform = `translate(${at[0]}px, ${at[1]}px) translate(-50%, -100%)`;
   }
 
-  function draw(dt) {
-    animate(myPose, dt, me);
-    const eye = [me.x, me.y + 1.6 + myPose.bob, me.z];
-    const cp = Math.cos(camPitch);
-    const target = [eye[0] + Math.sin(camYaw) * cp, eye[1] - Math.sin(camPitch), eye[2] + Math.cos(camYaw) * cp];
+  function drawFish(f) {
+    r.box(f);
+    const [x, y, z] = f.pos;
+    r.box({ pos: [x - f.dir * 0.75, y + 0.05, z], size: [0.35, 0.75, 0.25], color: f.color });
+    r.box({ pos: [x + f.dir * 0.42, y + 0.16, z - 0.31], size: [0.14, 0.14, 0.04], color: '#1b1b1b' });
+    r.box({ pos: [x, y + 0.42, z], size: [0.45, 0.28, 0.14], color: f.color });
+  }
+
+  function drawRamp() {
+    const { x, w, z0, z1, y0, y1 } = Level.ramp;
+    const length = Math.hypot(z1 - z0, y0 - y1), angle = Math.atan2(y0 - y1, z1 - z0);
+    const piece = (dx, width, height, color, lift) =>
+      r.box({ pos: [0, 0, 0], size: [width, height, length], color }, x + dx, (y0 + y1) / 2 + lift, (z0 + z1) / 2, 0, 1, angle);
+    piece(0, w, 0.5, '#35c0e8', -0.27);
+    for (const side of [-1, 1]) piece(side * (w/2 + 0.2), 0.4, 1, '#8e6cc9', 0.2);
+    for (const dx of [-1.2, 1.2]) piece(dx, 0.3, 0.04, '#bdeeff', 0);
+  }
+
+  function draw(dt, t) {
+    const eye = [me.x, me.y + 1.6, me.z];
+    const cosP = Math.cos(camPitch);
+    const target = [eye[0] + Math.sin(camYaw) * cosP, eye[1] - Math.sin(camPitch), eye[2] + Math.cos(camYaw) * cosP];
     const aspect = canvas.clientWidth / canvas.clientHeight;
-    const zoom = Math.min(1.25, Math.max(0.75, aspect * 1.6));
-    const project = r.begin(eye, target, zoom, 0.1);
+    const project = r.begin(eye, target, Math.min(1.25, Math.max(0.75, aspect * 1.6)), 0.1);
     if (!project) return;
-    for (const b of solids) r.box(b);
-    for (const b of decor) r.box(b);
+    for (const b of Level.solids) r.box(b);
+    for (const b of Level.decor) r.box(b);
+    for (const b of Level.still) r.box(b);
+    for (const b of Level.moverBoxes(t)) r.box(b);
+    for (const f of Level.fishBoxes(t)) drawFish(f);
+    drawRamp();
+    const s = Level.spinner;
+    r.box({ pos: [0, 0, 0], size: [s.length, 0.5, 0.5], color: '#e02b2b' }, s.x, s.y + 0.5, s.z, Level.spinnerAngle(t));
+
     const k = Math.min(1, dt * 14);
     for (const p of others.values()) {
-      const t = p.to;
-      if (Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) > 8) Object.assign(p, { x: t.x, y: t.y, z: t.z });
-      p.x += (t.x - p.x) * k; p.y += (t.y - p.y) * k; p.z += (t.z - p.z) * k;
-      p.yaw += Math.atan2(Math.sin(t.yaw - p.yaw), Math.cos(t.yaw - p.yaw)) * k;
-      animate(p.pose, dt, t);
+      const to = p.to;
+      if (Math.hypot(to.x - p.x, to.y - p.y, to.z - p.z) > 8) Object.assign(p, { x: to.x, y: to.y, z: to.z });
+      p.x += (to.x - p.x) * k; p.y += (to.y - p.y) * k; p.z += (to.z - p.z) * k;
+      p.yaw += Math.atan2(Math.sin(to.yaw - p.yaw), Math.cos(to.yaw - p.yaw)) * k;
+      animate(p.pose, dt, to);
       // того, кто стоит прямо в тебе, не рисуем, чтобы не закрывал весь экран
       if (Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) < 0.8) { p.tag.hidden = true; continue; }
       r.avatar(p.boxes, p.x, p.y + p.pose.bob, p.z, p.yaw, SCALE, p.pose);
@@ -108,19 +169,21 @@ const Obby = (() => {
     }
   }
 
-  function loop(now) {
+  function loop(stamp) {
     if (!active) return;
-    const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
-    last = now;
+    const dt = Math.max(0, Math.min(0.1, (stamp - last) / 1000));
+    last = stamp;
     acc += dt;
-    while (acc >= STEP) { step(STEP); acc -= STEP; }
-    draw(dt);
+    const t = now();
+    while (acc >= STEP) { step(STEP, t - acc); acc -= STEP; }
+    draw(dt, t);
     frame = requestAnimationFrame(loop);
   }
 
   /* ---------- Мультиплеер ---------- */
   const state = () => ({ x: +me.x.toFixed(2), y: +me.y.toFixed(2), z: +me.z.toFixed(2),
     yaw: +me.yaw.toFixed(2), vy: +me.vy.toFixed(1), moving: me.moving, ground: me.ground });
+  const sendWs = (data) => { if (ws?.readyState === 1) ws.send(JSON.stringify(data)); };
 
   function removePlayer(id) {
     others.get(id)?.tag.remove();
@@ -134,13 +197,15 @@ const Obby = (() => {
   }
   function connect() {
     ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'join', token: opts.token, state: state() }));
+    ws.onopen = () => sendWs({ type: 'join', token: opts.token, state: state() });
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
-      if (m.type === 'welcome') { myId = m.id; m.players.forEach(addPlayer); }
+      if (m.type === 'welcome') { timeShift = m.now - Date.now(); m.players.forEach(addPlayer); }
       else if (m.type === 'join') addPlayer(m.player);
       else if (m.type === 'leave') removePlayer(m.id);
       else if (m.type === 'states') for (const [id, s] of m.list) { const p = others.get(id); if (p) p.to = s; }
+      else if (m.type === 'reward') { $('#reward').textContent = '+1 🥕 морковка!'; opts.onCarrots(m.carrots); }
+      else if (m.type === 'noreward') $('#reward').textContent = 'Морковка не начислена, пройди все уровни заново';
     };
     ws.onclose = (e) => {
       [...others.keys()].forEach(removePlayer);
@@ -153,16 +218,17 @@ const Obby = (() => {
   /* ---------- Управление ---------- */
   const GAME_KEYS = /^(Key[WASD]|Arrow|Space|Enter|NumpadEnter)/;
   addEventListener('keydown', (e) => {
-    if (!active || !GAME_KEYS.test(e.code)) return;
-    e.preventDefault(); keys.add(e.code);
+    if (root.hidden || !GAME_KEYS.test(e.code)) return;
+    e.preventDefault();
+    if (active) keys.add(e.code);
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => { keys.clear(); jumpHeld = false; });
 
   const stick = $('#stick'), knob = $('#knob');
   function moveStick(e) {
-    const box = stick.getBoundingClientRect(), R = box.width / 2;
-    let x = (e.clientX - box.left - R) / (R * 0.7), y = (e.clientY - box.top - R) / (R * 0.7);
+    const rect = stick.getBoundingClientRect(), R = rect.width / 2;
+    let x = (e.clientX - rect.left - R) / (R * 0.7), y = (e.clientY - rect.top - R) / (R * 0.7);
     const l = Math.hypot(x, y);
     if (l > 1) { x /= l; y /= l; }
     joy.x = x; joy.y = y;
@@ -179,7 +245,7 @@ const Obby = (() => {
 
   canvas.onpointerdown = (e) => { look = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); };
   canvas.onpointermove = (e) => {
-    if (!look || e.pointerId !== look.id) return;
+    if (!look || e.pointerId !== look.id || !active) return;
     const k = 0.006 * opts.settings.sensitivity;
     camYaw -= (e.clientX - look.x) * k;
     camPitch = Math.min(1.35, Math.max(-1.35, camPitch + (e.clientY - look.y) * k));
@@ -188,13 +254,21 @@ const Obby = (() => {
   canvas.onpointerup = canvas.onpointercancel = () => look = null;
   root.oncontextmenu = (e) => e.preventDefault();
 
-  /* ---------- Полный экран, шестерёнка, выход ---------- */
+  /* ---------- Полный экран, загрузка, выход ---------- */
   function fullscreen() {
     if (!document.fullscreenElement) root.requestFullscreen?.().catch(() => {});
   }
   // если полный экран свернулся сам (кнопка «назад», Esc), вернём его при следующем касании
   root.addEventListener('pointerup', () => { if (active) fullscreen(); });
-  addEventListener('popstate', () => { if (active) history.pushState({ obby: true }, ''); });
+  addEventListener('popstate', () => { if (!root.hidden) history.pushState({ obby: true }, ''); });
+
+  function showLoader(text, done) {
+    $('#loaderText').textContent = text;
+    loader.hidden = false;
+    const bar = $('#bar');
+    bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
+    loadTimer = setTimeout(() => { loader.hidden = true; done(); }, LOADING);
+  }
 
   $('#gear').onclick = () => $('#menu').hidden = !$('#menu').hidden;
   $('#resume').onclick = () => $('#menu').hidden = true;
@@ -203,39 +277,55 @@ const Obby = (() => {
     $('#gameSensOut').textContent = (+e.target.value).toFixed(1);
     opts.onSettings();
   };
-  $('#again').onclick = () => { $('#again').blur(); respawn(); };
-  $('#quit').onclick = () => { stop(); history.back(); };
+  $('#again').onclick = () => { $('#again').blur(); restart(); };
+  $('#quit').onclick = () => leave();
 
   function start(options) {
-    if (active) return;
+    if (busy || active) return;
     r ||= createRenderer(canvas);
     if (!r) return options.notify('Этот браузер не поддерживает 3D (WebGL)');
-    opts = options; active = true;
-    root.hidden = false; $('#menu').hidden = true;
+    opts = options; busy = true;
+    root.hidden = false; $('#menu').hidden = true; $('#win').hidden = true; $('#note').textContent = '';
     $('#gameSens').value = opts.settings.sensitivity;
     $('#gameSensOut').textContent = (+opts.settings.sensitivity).toFixed(1);
-    respawn(); dropStick(); keys.clear(); jumpHeld = false;
     document.activeElement?.blur();
     history.pushState({ obby: true }, '');
-    fullscreen();
-    connect();
-    sendTimer = setInterval(() => {
-      if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'state', state: state() }));
-    }, 66);
-    last = performance.now(); acc = 0;
-    frame = requestAnimationFrame(loop);
+    fullscreen(); // только сразу после нажатия браузер разрешает полный экран
+    showLoader('Загрузка…', () => {
+      busy = false; active = true;
+      restart(); dropStick(); keys.clear(); jumpHeld = false;
+      connect();
+      sendTimer = setInterval(() => sendWs({ type: 'state', state: state() }), 66);
+      last = performance.now(); acc = 0;
+      frame = requestAnimationFrame(loop);
+    });
   }
 
-  function stop() {
-    if (!active) return;
+  function disconnect() {
     active = false;
     cancelAnimationFrame(frame); clearInterval(sendTimer); clearTimeout(retryTimer);
     ws?.close(); ws = null;
     [...others.keys()].forEach(removePlayer);
+  }
+  function close() {
+    busy = false;
+    loader.hidden = true;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     root.hidden = true;
     opts.onStop?.();
   }
+  // выход по кнопке: 3 секунды загрузки
+  function leave() {
+    if (!active) return;
+    disconnect(); busy = true;
+    $('#menu').hidden = true;
+    showLoader('Выходим из игры…', () => { close(); history.back(); });
+  }
+  // мгновенная остановка (например, если нужно войти заново)
+  function stop() {
+    if (root.hidden) return;
+    clearTimeout(loadTimer); disconnect(); close();
+  }
 
-  return { start, stop, debug: () => ({ me, keys, others, won, solids }) };
+  return { start, stop, debug: () => ({ me, keys, others, won, cp, camYaw, now: now() }) };
 })();

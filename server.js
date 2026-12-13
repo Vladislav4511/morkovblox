@@ -7,7 +7,7 @@ const scrypt = promisify(crypto.scrypt);
 
 const PORT = process.env.PORT || 3000;
 // Только эти файлы отдаются браузеру
-const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'game.js'];
+const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js'];
 // убираем пробелы, кавычки и «ИМЯ=», если они попали в значение при копировании
 const env = (name) => (process.env[name] || '').trim()
   .replace(new RegExp('^' + name + '\\s*=\\s*'), '').replace(/^["']|["']$/g, '').trim();
@@ -64,8 +64,8 @@ function storageHint(message) {
 /* ---------- Данные игрока ---------- */
 const DEFAULT_AVATAR = {
   skin: { head: '#f2b880', torso: '#8e6cc9', arms: '#f2b880', legs: '#5b6475' },
-  shirt: null, pants: null, hat: false,
-  colors: { carrot: '#2fa36b', stripes: '#e8505b', jeans: '#3f6fb5', shorts: '#8a6a45', ushanka: '#7a5236' }
+  shirt: null, pants: null, hat: false, glasses: false,
+  colors: { carrot: '#2fa36b', stripes: '#e8505b', jeans: '#3f6fb5', shorts: '#8a6a45', ushanka: '#7a5236', glasses: '#21f07a' }
 };
 const DEFAULT_SETTINGS = { sensitivity: 1, theme: 'light' };
 
@@ -75,12 +75,15 @@ function cleanColors(input, defaults) {
   for (const k of Object.keys(defaults)) out[k] = isColor(input?.[k]) ? input[k] : defaults[k];
   return out;
 }
-function cleanAvatar(a) {
+// что продаётся в магазине и за сколько морковок
+const SHOP = { glasses: 15 };
+function cleanAvatar(a, owned = []) {
   return {
     skin: cleanColors(a?.skin, DEFAULT_AVATAR.skin),
     shirt: ['carrot', 'stripes'].includes(a?.shirt) ? a.shirt : null,
     pants: ['jeans', 'shorts'].includes(a?.pants) ? a.pants : null,
     hat: a?.hat === true,
+    glasses: a?.glasses === true && owned.includes('glasses'),
     colors: cleanColors(a?.colors, DEFAULT_AVATAR.colors)
   };
 }
@@ -96,7 +99,20 @@ function cleanSettings(s) {
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const hashPassword = async (password, salt) => (await scrypt(password, salt, 64)).toString('hex');
 const userKey = (nick) => 'user:' + nick.toLowerCase();
-const publicUser = (u) => ({ nick: u.nick, avatar: u.avatar, settings: u.settings });
+const publicUser = (u) => ({
+  nick: u.nick, avatar: cleanAvatar(u.avatar, u.owned), settings: u.settings, carrots: u.carrots || 0, owned: u.owned || []
+});
+
+// изменения одного аккаунта идут по очереди, чтобы не затирать друг друга
+const locks = new Map();
+function withUser(key, change) {
+  const run = (locks.get(key) || Promise.resolve()).then(async () => {
+    const user = await store.get(key);
+    return user ? change(user) : null;
+  });
+  locks.set(key, run.catch(() => {}));
+  return run;
+}
 
 function newSession(user) {
   const token = crypto.randomBytes(24).toString('hex');
@@ -147,7 +163,7 @@ async function api(req, res, url) {
     const salt = crypto.randomBytes(16).toString('hex');
     const user = {
       nick, salt, hash: await hashPassword(password, salt),
-      avatar: cleanAvatar(), settings: cleanSettings(), sessions: []
+      avatar: cleanAvatar(), settings: cleanSettings(), sessions: [], carrots: 0, owned: []
     };
     const token = newSession(user);
     if (!(await store.create(userKey(nick), user)))
@@ -162,9 +178,11 @@ async function api(req, res, url) {
     if (typeof nick !== 'string' || typeof password !== 'string' || nick.length > 16 || password.length > 64) return fail();
     const user = await store.get(userKey(nick));
     if (!user || (await hashPassword(password, user.salt)) !== user.hash) return fail();
-    const token = newSession(user);
-    await store.save(userKey(nick), user);
-    return send(res, 200, { token, user: publicUser(user) });
+    return withUser(userKey(nick), async (fresh) => {
+      const token = newSession(fresh);
+      await store.save(userKey(nick), fresh);
+      send(res, 200, { token, user: publicUser(fresh) });
+    });
   }
 
   // сколько людей сейчас в игре (без обращения к базе)
@@ -177,15 +195,32 @@ async function api(req, res, url) {
   if (req.method === 'GET' && url === '/api/me') return send(res, 200, { user: publicUser(user) });
   if (req.method === 'POST' && url === '/api/save') {
     const body = await readBody(req);
-    if (body.avatar) user.avatar = cleanAvatar(body.avatar);
-    if (body.settings) user.settings = cleanSettings(body.settings);
-    await store.save(key, user);
-    return send(res, 200, { ok: true });
+    return withUser(key, async (u) => {
+      if (body.avatar) u.avatar = cleanAvatar(body.avatar, u.owned);
+      if (body.settings) u.settings = cleanSettings(body.settings);
+      await store.save(key, u);
+      send(res, 200, { ok: true });
+    });
+  }
+  if (req.method === 'POST' && url === '/api/buy') {
+    const { item } = await readBody(req);
+    if (!Object.hasOwn(SHOP, item)) return send(res, 400, { error: 'Такого товара нет' });
+    return withUser(key, async (u) => {
+      if ((u.owned || []).includes(item)) return send(res, 409, { error: 'Уже куплено' });
+      if ((u.carrots || 0) < SHOP[item]) return send(res, 402, { error: 'Не хватает морковок' });
+      u.carrots -= SHOP[item];
+      u.owned = [...(u.owned || []), item];
+      u.avatar = cleanAvatar({ ...u.avatar, [item]: true }, u.owned);
+      await store.save(key, u);
+      send(res, 200, { user: publicUser(u) });
+    });
   }
   if (req.method === 'POST' && url === '/api/logout') {
-    user.sessions = user.sessions.filter((h) => h !== sha(token));
-    await store.save(key, user);
-    return send(res, 200, { ok: true });
+    return withUser(key, async (u) => {
+      u.sessions = u.sessions.filter((h) => h !== sha(token));
+      await store.save(key, u);
+      send(res, 200, { ok: true });
+    });
   }
   send(res, 404, { error: 'Не найдено' });
 }
@@ -243,18 +278,43 @@ function drop(socket, code) {
 const num = (v) => (Number.isFinite(v) ? Math.max(-500, Math.min(500, v)) : 0);
 const cleanState = (s) => ({ x: num(s?.x), y: num(s?.y), z: num(s?.z), yaw: num(s?.yaw), vy: num(s?.vy), moving: s?.moving === true, ground: s?.ground === true });
 
+// морковка даётся, только если уровни пройдены по порядку
+const STAGES = [55, 92, 121, 157, 172]; // докуда надо дойти по оси z
+const MIN_RUN = 25_000; // быстрее пройти невозможно
+const progress = new Map(); // аккаунт -> { stage, start }
+function track(p, state) {
+  let run = progress.get(p.key);
+  if (!run || (run.stage > 0 && state.z < 10)) progress.set(p.key, (run = { stage: 0, start: Date.now() }));
+  if (state.z >= STAGES[run.stage]) run.stage++;
+}
+async function reward(socket, p) {
+  const run = progress.get(p.key);
+  if (!run || run.stage < STAGES.length || Date.now() - run.start < MIN_RUN) return sendWs(socket, { type: 'noreward' });
+  progress.delete(p.key);
+  await withUser(p.key, async (u) => {
+    u.carrots = (u.carrots || 0) + 1;
+    await store.save(p.key, u);
+    sendWs(socket, { type: 'reward', carrots: u.carrots });
+  });
+}
+
 async function onMessage(socket, m) {
   const p = players.get(socket);
-  if (m.type === 'state' && p) { p.state = cleanState(m.state); p.dirty = true; return; }
+  if ((m.type === 'state' || m.type === 'win') && p) {
+    p.state = cleanState(m.state); p.dirty = true;
+    track(p, p.state);
+    if (m.type === 'win') await reward(socket, p);
+    return;
+  }
   if (m.type !== 'join' || p || socket.joining) return;
   socket.joining = true;
   const session = await auth(m.token);
   if (!session || socket.destroyed || players.size >= 40) return drop(socket, 4003);
   const { user, key } = session;
   for (const [other, o] of players) if (o.key === key) drop(other, 4001);
-  const me = { id: nextId++, key, nick: user.nick, avatar: user.avatar, state: cleanState(m.state) };
+  const me = { id: nextId++, key, nick: user.nick, avatar: cleanAvatar(user.avatar, user.owned), state: cleanState(m.state) };
   const view = (o) => ({ id: o.id, nick: o.nick, avatar: o.avatar, state: o.state });
-  sendWs(socket, { type: 'welcome', id: me.id, players: [...players.values()].map(view) });
+  sendWs(socket, { type: 'welcome', id: me.id, now: Date.now(), players: [...players.values()].map(view) });
   broadcast({ type: 'join', player: view(me) });
   players.set(socket, me);
 }

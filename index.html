@@ -33,15 +33,16 @@
       <button data-page="catalog">Каталог</button>
       <button data-page="settings">Настройки</button>
     </nav>
+    <span id="wallet" title="Морковки">🥕 <b id="carrots">0</b></span>
     <span id="who"></span>
   </header>
 
   <main id="home" class="page">
     <h2>Игры</h2>
-    <button type="button" id="playObby" class="tile">
+    <button type="button" id="openObby" class="tile">
       <span class="art" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       <b>Обби</b>
-      <small>Пройди 12 блоков. <span id="online">…</span></small>
+      <small class="online">…</small>
     </button>
   </main>
 
@@ -54,6 +55,7 @@
     <div class="panel">
       <h2>Одежда</h2>
       <div id="items"></div>
+      <button type="button" class="big" id="openShop">🛒 Магазин</button>
       <h2>Цвет тела</h2>
       <div id="skin"></div>
     </div>
@@ -75,6 +77,28 @@
   </main>
 </div>
 
+<section id="gamepage" class="sheet" hidden>
+  <div class="card">
+    <button type="button" class="close" data-close="gamepage" aria-label="Закрыть">✕</button>
+    <span class="art big-art" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <div class="title"><span class="icon" aria-hidden="true">🏃</span><h2>Обби</h2></div>
+    <p>5 уровней: прыжки по блокам, красные препятствия, озеро с рыбками, горка и крутящаяся палка. Пройди всё и получи 🥕 морковку.</p>
+    <p class="online">…</p>
+    <button type="button" class="big" id="playObby">▶ Играть</button>
+  </div>
+</section>
+
+<section id="shop" class="sheet" hidden>
+  <div class="card">
+    <button type="button" class="close" data-close="shop" aria-label="Закрыть">✕</button>
+    <h2>🛒 Магазин</h2>
+    <p>У тебя: 🥕 <b id="shopCarrots">0</b></p>
+    <canvas id="shopView" aria-label="Примерка очков"></canvas>
+    <b>😎 Крутые читерские очки</b>
+    <button type="button" class="big" id="buy"></button>
+  </div>
+</section>
+
 <section id="obby" hidden>
   <canvas id="world"></canvas>
   <div id="tags"></div>
@@ -86,18 +110,25 @@
     <button type="button" id="resume">Продолжить</button>
     <button type="button" id="quit" class="big">Выйти из игры</button>
   </div>
+  <div id="hud"><b id="level"></b><span id="note" role="status"></span></div>
   <div id="win" class="card over" hidden>
     <h2>🎉 Ты победил!</h2>
-    <p>Время: <b id="winTime"></b> с</p>
+    <p id="reward"></p>
     <button type="button" id="again" class="big">Пройти заново</button>
   </div>
   <div id="stick" aria-label="Джойстик"><i id="knob"></i></div>
   <button type="button" id="jump">Прыжок</button>
+  <div id="loader" hidden>
+    <span class="logo"><i></i>Морковь<b>блокс</b></span>
+    <p id="loaderText"></p>
+    <span class="track"><span id="bar"></span></span>
+  </div>
 </section>
 
 <p id="toast" role="status"></p>
 <script src="/avatar.js"></script>
 <script src="/anim.js"></script>
+<script src="/level.js"></script>
 <script src="/game.js"></script>
 <script src="/app.js"></script>
 </body>

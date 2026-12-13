@@ -152,6 +152,18 @@ function buildAvatar(a) {
     }
   }
   from = out.length;
+  if (a.glasses) {
+    from = out.length;
+    for (const s of [-1, 1]) {
+      box(s*0.29, 4.82, 0.7, 0.46, 0.38, 0.03, '#111111');
+      box(s*0.29, 4.82, 0.725, 0.36, 0.28, 0.02, colors.glasses);
+      box(s*0.37, 4.88, 0.742, 0.08, 0.08, 0.01, '#ffffff');
+      box(s*0.67, 4.9, 0.2, 0.04, 0.08, 1.04, '#111111');
+      box(s*0.56, 4.9, 0.7, 0.2, 0.08, 0.03, '#111111');
+    }
+    box(0, 4.9, 0.7, 0.14, 0.08, 0.03, '#111111');
+    for (const part of out.slice(from)) part.head = true;
+  }
   if (a.hat) {
     const c = colors.ushanka, fur = '#e8dcc4';
     box(0, 5.43, 0, 1.46, 0.42, 1.46, c);
