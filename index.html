@@ -36,7 +36,14 @@
     <span id="who"></span>
   </header>
 
-  <main id="home" class="page"></main>
+  <main id="home" class="page">
+    <h2>Игры</h2>
+    <button type="button" id="playObby" class="tile">
+      <span class="art" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <b>Обби</b>
+      <small>Пройди 12 блоков. Можно вместе с другом</small>
+    </button>
+  </main>
 
   <main id="catalog" class="page" hidden>
     <div class="stage">
@@ -58,7 +65,7 @@
       <label>Чувствительность: <output id="sensOut"></output>
         <input id="sens" type="range" min="0.2" max="3" step="0.1">
       </label>
-      <p class="note">Как быстро крутится персонаж в каталоге.</p>
+      <p class="note">Для камеры в игре и поворота персонажа в каталоге.</p>
       <div class="tabs">
         <button type="button" data-theme-set="light">☀️ Светлая тема</button>
         <button type="button" data-theme-set="dark">🌙 Ночная тема</button>
@@ -68,8 +75,29 @@
   </main>
 </div>
 
+<section id="obby" hidden>
+  <canvas id="world"></canvas>
+  <div id="tags"></div>
+  <button type="button" id="gear" aria-label="Настройки игры">⚙️</button>
+  <div id="menu" class="card over" hidden>
+    <label>Чувствительность камеры: <output id="gameSensOut"></output>
+      <input id="gameSens" type="range" min="0.2" max="3" step="0.1">
+    </label>
+    <button type="button" id="resume">Продолжить</button>
+    <button type="button" id="quit" class="big">Выйти из игры</button>
+  </div>
+  <div id="win" class="card over" hidden>
+    <h2>🎉 Ты победил!</h2>
+    <p>Время: <b id="winTime"></b> с</p>
+    <button type="button" id="again" class="big">Пройти заново</button>
+  </div>
+  <div id="stick" aria-label="Джойстик"><i id="knob"></i></div>
+  <button type="button" id="jump">Прыжок</button>
+</section>
+
 <p id="toast" role="status"></p>
 <script src="/avatar.js"></script>
+<script src="/game.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

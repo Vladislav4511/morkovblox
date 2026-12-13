@@ -57,6 +57,7 @@ $('#authForm').onsubmit = async (e) => {
 };
 
 function showAuth() {
+  Obby.stop();
   token = null; user = null; storage.set(null);
   setTheme('light');
   $('#game').hidden = true;
@@ -140,15 +141,24 @@ function renderCatalog() {
     btn.onclick = () => {
       if (it.slot === 'hat') a.hat = !a.hat;
       else a[it.slot] = worn(it) ? null : it.id;
+      if (it.slot !== 'hat' && worn(it)) a.colors[it.id] = a.skin.head;
       renderCatalog(); changed();
     };
-    row.append(btn, colorInput(a.colors[it.id], 'Цвет: ' + it.name, (v) => a.colors[it.id] = v));
+    const picker = colorInput(a.colors[it.id], 'Цвет: ' + it.name, (v) => a.colors[it.id] = v);
+    picker.dataset.color = it.id;
+    row.append(btn, picker);
     return row;
   }));
   $('#skin').replaceChildren(...Object.entries(PARTS).map(([key, name]) => {
     const row = document.createElement('div'); row.className = 'row';
     const s = document.createElement('span'); s.textContent = name;
-    row.append(s, colorInput(a.skin[key], 'Цвет: ' + name, (v) => a.skin[key] = v));
+    row.append(s, colorInput(a.skin[key], 'Цвет: ' + name, (v) => {
+      a.skin[key] = v;
+      if (key === 'head') for (const id of [a.shirt, a.pants]) if (id) {
+        a.colors[id] = v;
+        $(`[data-color="${id}"]`).value = v;
+      }
+    }));
     return row;
   }));
 }
@@ -162,6 +172,19 @@ canvas.onpointermove = (e) => {
   lastX = e.clientX;
 };
 canvas.onpointerup = canvas.onpointercancel = () => lastX = null;
+
+/* ---------- Игры ---------- */
+$('#playObby').onclick = () => {
+  flush(); // чтобы другие увидели свежий скин
+  Obby.start({
+    token, avatar: user.avatar, settings: user.settings, notify: toast,
+    onSettings() {
+      $('#sens').value = user.settings.sensitivity;
+      $('#sensOut').textContent = (+user.settings.sensitivity).toFixed(1);
+      save({ settings: user.settings });
+    }
+  });
+};
 
 /* ---------- Настройки ---------- */
 $('#sens').oninput = (e) => {

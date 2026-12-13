@@ -7,7 +7,7 @@ const scrypt = promisify(crypto.scrypt);
 
 const PORT = process.env.PORT || 3000;
 // Только эти файлы отдаются браузеру
-const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js'];
+const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'game.js'];
 // убираем пробелы, кавычки и «ИМЯ=», если они попали в значение при копировании
 const env = (name) => (process.env[name] || '').trim()
   .replace(new RegExp('^' + name + '\\s*=\\s*'), '').replace(/^["']|["']$/g, '').trim();
@@ -103,8 +103,8 @@ function newSession(user) {
   user.sessions = [...(user.sessions || []), sha(token)].slice(-5);
   return Buffer.from(user.nick).toString('base64url') + '.' + token;
 }
-async function auth(req) {
-  const [nick64, token] = (req.headers.authorization || '').replace('Bearer ', '').split('.');
+async function auth(bearer) {
+  const [nick64, token] = String(bearer || '').replace('Bearer ', '').split('.');
   if (!nick64 || !token) return null;
   const key = userKey(Buffer.from(nick64, 'base64url').toString());
   const user = await store.get(key);
@@ -167,7 +167,7 @@ async function api(req, res, url) {
     return send(res, 200, { token, user: publicUser(user) });
   }
 
-  const session = await auth(req);
+  const session = await auth(req.headers.authorization);
   if (!session) return send(res, 401, { error: 'Нужно войти заново' });
   const { key, user, token } = session;
 
@@ -213,6 +213,91 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, 500, { error: 'Ошибка сервера, попробуй ещё раз' });
   }
 });
+
+/* ---------- Мультиплеер (WebSocket без сторонних библиотек) ---------- */
+const players = new Map(); // socket -> игрок
+let nextId = 1;
+
+function frame(opcode, payload) {
+  const n = payload.length;
+  const head = n < 126 ? Buffer.from([0x80 | opcode, n])
+    : n < 65536 ? Buffer.from([0x80 | opcode, 126, n >> 8, n & 255])
+    : Buffer.concat([Buffer.from([0x80 | opcode, 127, 0, 0, 0, 0]), Buffer.from([n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255])]);
+  return Buffer.concat([head, payload]);
+}
+const sendWs = (socket, data) => {
+  if (!socket.destroyed && socket.writableLength < 200_000) socket.write(frame(1, Buffer.from(JSON.stringify(data))));
+};
+const broadcast = (data, except) => { for (const s of players.keys()) if (s !== except) sendWs(s, data); };
+
+function drop(socket, code) {
+  const p = players.get(socket);
+  if (p) { players.delete(socket); broadcast({ type: 'leave', id: p.id }); }
+  if (code && !socket.destroyed) socket.end(frame(8, Buffer.from([code >> 8, code & 255])));
+  else socket.destroy();
+}
+
+const num = (v) => (Number.isFinite(v) ? Math.max(-500, Math.min(500, v)) : 0);
+const cleanState = (s) => ({ x: num(s?.x), y: num(s?.y), z: num(s?.z), yaw: num(s?.yaw), moving: s?.moving === true, ground: s?.ground === true });
+
+async function onMessage(socket, m) {
+  const p = players.get(socket);
+  if (m.type === 'state' && p) { p.state = cleanState(m.state); p.dirty = true; return; }
+  if (m.type !== 'join' || p || socket.joining) return;
+  socket.joining = true;
+  const session = await auth(m.token);
+  if (!session || socket.destroyed || players.size >= 40) return drop(socket, 4003);
+  const { user, key } = session;
+  for (const [other, o] of players) if (o.key === key) drop(other, 4001);
+  const me = { id: nextId++, key, nick: user.nick, avatar: user.avatar, state: cleanState(m.state) };
+  const view = (o) => ({ id: o.id, nick: o.nick, avatar: o.avatar, state: o.state });
+  sendWs(socket, { type: 'welcome', id: me.id, players: [...players.values()].map(view) });
+  broadcast({ type: 'join', player: view(me) });
+  players.set(socket, me);
+}
+
+server.on('upgrade', (req, socket) => {
+  const key = req.headers['sec-websocket-key'];
+  if (req.url !== '/ws' || !key) return socket.destroy();
+  const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  socket.setTimeout(45_000, () => drop(socket));
+  let buf = Buffer.alloc(0);
+  socket.on('data', (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    while (buf.length >= 2) {
+      const opcode = buf[0] & 15, masked = buf[1] & 128;
+      let len = buf[1] & 127, at = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); at = 4; }
+      if (!masked || len === 127 || len > 4000) return drop(socket, 1009);
+      if (buf.length < at + 4 + len) return;
+      const mask = buf.subarray(at, at + 4);
+      const data = Buffer.from(buf.subarray(at + 4, at + 4 + len));
+      for (let i = 0; i < data.length; i++) data[i] ^= mask[i % 4];
+      buf = buf.subarray(at + 4 + len);
+      if (opcode === 8) return drop(socket, 1000);
+      if (opcode === 9) socket.write(frame(10, data));
+      if (opcode !== 1) continue;
+      let message;
+      try { message = JSON.parse(data.toString()); } catch { return drop(socket, 1007); }
+      onMessage(socket, message || {}).catch((e) => { console.error(e.message); drop(socket, 1011); });
+    }
+  });
+  socket.on('close', () => drop(socket));
+  socket.on('end', () => drop(socket));
+  socket.on('error', () => drop(socket));
+});
+
+// 15 раз в секунду рассылаем, кто где стоит
+setInterval(() => {
+  const moved = [...players.values()].filter((p) => p.dirty);
+  if (!moved.length) return;
+  for (const p of moved) p.dirty = false;
+  for (const [socket, me] of players) {
+    const list = moved.filter((p) => p !== me).map((p) => [p.id, p.state]);
+    if (list.length) sendWs(socket, { type: 'states', list });
+  }
+}, 66).unref();
 
 server.listen(PORT, () => {
   console.log(`Морковьблокс запущен на порту ${PORT}, хранилище: ${store.name}`);
