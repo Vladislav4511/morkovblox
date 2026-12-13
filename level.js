@@ -52,7 +52,8 @@ const Level = (() => {
     { x: 0, y: 0, z: -1, level: 1 }, { x: 0, y: 3, z: 57.5, level: 2 }, { x: 0, y: 3, z: 78, level: 2 },
     { x: 0, y: 3, z: 94, level: 3 }, { x: 0, y: 3, z: 123.5, level: 4 }, { x: 0, y: -9, z: 159, level: 5 }
   ];
-  for (const c of checkpoints.slice(1)) flag(c.x - 2.7, c.y, c.z);
+  // флажки стоят у края площадки, чтобы не загораживать обзор
+  for (const c of checkpoints.slice(1)) flag(c.x - (c.level === 5 ? 4.7 : 2.8), c.y, c.z);
 
   /* Опасности в момент времени t (секунды) */
   const moverBoxes = (t) => movers.map((m) => box(Math.sin(t * m.speed + m.phase) * 1.9, 4.3, m.z, 2.2, 2.6, 0.6, RED));
@@ -60,7 +61,8 @@ const Level = (() => {
     ...box(Math.sin(t * f.speed + f.phase) * 4.8, 2.5, f.z, 1.2, 0.6, 0.6, f.color),
     dir: Math.cos(t * f.speed + f.phase) >= 0 ? 1 : -1
   }));
-  const spinnerAngle = (t) => t * spinner.speed;
+  // угол держим в пределах одного оборота: с огромными числами видеокарта телефона не рисует палку
+  const spinnerAngle = (t) => (t * spinner.speed) % (Math.PI * 2);
 
   return { solids, decor, still, movers, moverBoxes, fish, fishBoxes, water, ramp, spinner, spinnerAngle,
     checkpoints, finishZ: 173.4 };

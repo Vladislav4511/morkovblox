@@ -3,7 +3,7 @@ const Obby = (() => {
   const $ = (s) => document.querySelector(s);
   const root = $('#obby'), canvas = $('#world'), tags = $('#tags'), loader = $('#loader');
   const SCALE = 0.34, HALF = 0.36, HEIGHT = 1.8, SPEED = 6, JUMP = 8.5, GRAVITY = 24, STEP = 1 / 120;
-  const LOADING = 3000;
+  const LOADING = 3000, NAME_DISTANCE = 9; // ник виден только вблизи
 
   let r = null, active = false, busy = false, frame = 0, last = 0, acc = 0, me, camYaw, camPitch, won, cp;
   let ws = null, sendTimer, retryTimer, loadTimer, noteTimer, timeShift = 0, opts;
@@ -116,7 +116,8 @@ const Obby = (() => {
 
   /* ---------- Рисование ---------- */
   function tagFor(p, project) {
-    const at = project && project([p.x, p.y + 2.35, p.z]);
+    const near = Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) < NAME_DISTANCE;
+    const at = near && project([p.x, p.y + 2.35, p.z]);
     p.tag.hidden = !at;
     if (at) p.tag.style.transform = `translate(${at[0]}px, ${at[1]}px) translate(-50%, -100%)`;
   }
