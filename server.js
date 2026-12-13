@@ -6,7 +6,8 @@ const { promisify } = require('util');
 const scrypt = promisify(crypto.scrypt);
 
 const PORT = process.env.PORT || 3000;
-const PUBLIC = path.join(__dirname, 'public');
+// Только эти файлы отдаются браузеру
+const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js'];
 const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL;
 const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 
@@ -181,10 +182,11 @@ const server = http.createServer(async (req, res) => {
     const url = req.url.split('?')[0];
     if (url === '/health') return send(res, 200, { ok: true, storage: store.name });
     if (url.startsWith('/api/')) return await api(req, res, url);
-    const file = path.join(PUBLIC, url === '/' ? 'index.html' : path.normalize(url));
-    if (!file.startsWith(PUBLIC + path.sep) || !TYPES[path.extname(file)] || !fs.existsSync(file)) {
-      res.writeHead(404); return res.end('Not found');
-    }
+    const name = url === '/' ? 'index.html' : url.slice(1);
+    // файлы могут лежать рядом с server.js или в папке public
+    const file = PAGES.includes(name) &&
+      [path.join(__dirname, name), path.join(__dirname, 'public', name)].find((f) => fs.existsSync(f));
+    if (!file) { res.writeHead(404); return res.end('Not found: ' + url); }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] + '; charset=utf-8', 'Cache-Control': 'no-cache' });
     fs.createReadStream(file).pipe(res);
   } catch (e) {
