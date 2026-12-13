@@ -8,8 +8,11 @@ const scrypt = promisify(crypto.scrypt);
 const PORT = process.env.PORT || 3000;
 // Только эти файлы отдаются браузеру
 const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js'];
-const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL;
-const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
+// убираем пробелы, кавычки и «ИМЯ=», если они попали в значение при копировании
+const env = (name) => (process.env[name] || '').trim()
+  .replace(new RegExp('^' + name + '\\s*=\\s*'), '').replace(/^["']|["']$/g, '').trim();
+const REDIS_URL = env('UPSTASH_REDIS_REST_URL');
+const REDIS_TOKEN = env('UPSTASH_REDIS_REST_TOKEN');
 
 /* ---------- Хранилище: Upstash (на Render) или файл (на своём компьютере) ---------- */
 function redisStore() {
@@ -49,6 +52,14 @@ function fileStore() {
 }
 
 const store = REDIS_URL && REDIS_TOKEN ? redisStore() : fileStore();
+
+// понятное объяснение проблемы с базой (без самих секретов)
+function storageHint(message) {
+  if (!/^https:\/\//.test(REDIS_URL)) return 'UPSTASH_REDIS_REST_URL должен начинаться с https://';
+  if (/NOPERM/i.test(message)) return 'Стоит токен только для чтения, нужен обычный UPSTASH_REDIS_REST_TOKEN';
+  if (/WRONGPASS|unauthorized|401|header/i.test(message)) return 'Неверный UPSTASH_REDIS_REST_TOKEN';
+  return 'Не получается подключиться, проверь UPSTASH_REDIS_REST_URL';
+}
 
 /* ---------- Данные игрока ---------- */
 const DEFAULT_AVATAR = {
@@ -180,7 +191,15 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const server = http.createServer(async (req, res) => {
   try {
     const url = req.url.split('?')[0];
-    if (url === '/health') return send(res, 200, { ok: true, storage: store.name });
+    if (url === '/health') {
+      try {
+        await store.save('health', { at: Date.now() });
+        return send(res, 200, { ok: true, storage: store.name });
+      } catch (e) {
+        console.error(e.message);
+        return send(res, 500, { ok: false, storage: store.name, problem: storageHint(e.message) });
+      }
+    }
     if (url.startsWith('/api/')) return await api(req, res, url);
     const name = url === '/' ? 'index.html' : url.slice(1);
     // файлы могут лежать рядом с server.js или в папке public
