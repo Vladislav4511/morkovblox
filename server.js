@@ -7,7 +7,7 @@ const scrypt = promisify(crypto.scrypt);
 
 const PORT = process.env.PORT || 3000;
 // Только эти файлы отдаются браузеру
-const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js'];
+const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js'];
 // убираем пробелы, кавычки и «ИМЯ=», если они попали в значение при копировании
 const env = (name) => (process.env[name] || '').trim()
   .replace(new RegExp('^' + name + '\\s*=\\s*'), '').replace(/^["']|["']$/g, '').trim();
@@ -65,7 +65,7 @@ function storageHint(message) {
 const DEFAULT_AVATAR = {
   skin: { head: '#f2b880', torso: '#8e6cc9', arms: '#f2b880', legs: '#5b6475' },
   shirt: null, pants: null, hat: false, glasses: false,
-  colors: { carrot: '#2fa36b', stripes: '#e8505b', jeans: '#3f6fb5', shorts: '#8a6a45', ushanka: '#7a5236', glasses: '#21f07a' }
+  colors: { carrot: '#2fa36b', stripes: '#e8505b', jeans: '#3f6fb5', shorts: '#8a6a45', ushanka: '#7a5236', glasses: '#21f07a', bear: '#161616' }
 };
 const DEFAULT_SETTINGS = { sensitivity: 1, theme: 'light' };
 
@@ -76,15 +76,15 @@ function cleanColors(input, defaults) {
   return out;
 }
 // что продаётся в магазине и за сколько морковок
-const SHOP = { glasses: 15 };
+const SHOP = { glasses: 15, bear: 4 };
 function cleanAvatar(a, owned = []) {
   return {
     skin: cleanColors(a?.skin, DEFAULT_AVATAR.skin),
-    shirt: ['carrot', 'stripes'].includes(a?.shirt) ? a.shirt : null,
+    shirt: ['carrot', 'stripes'].includes(a?.shirt) || (a?.shirt === 'bear' && owned.includes('bear')) ? a.shirt : null,
     pants: ['jeans', 'shorts'].includes(a?.pants) ? a.pants : null,
     hat: a?.hat === true,
     glasses: a?.glasses === true && owned.includes('glasses'),
-    colors: cleanColors(a?.colors, DEFAULT_AVATAR.colors)
+    colors: { ...cleanColors(a?.colors, DEFAULT_AVATAR.colors), bear: DEFAULT_AVATAR.colors.bear }
   };
 }
 function cleanSettings(s) {
@@ -99,8 +99,29 @@ function cleanSettings(s) {
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const hashPassword = async (password, salt) => (await scrypt(password, salt, 64)).toString('hex');
 const userKey = (nick) => 'user:' + nick.toLowerCase();
+/* ---------- Рыбалка: рубли, улов и удочка ---------- */
+const FISH = {
+  karas: { name: 'Карась', price: 25 }, okun: { name: 'Окунь', price: 60 }, shchuka: { name: 'Щука', price: 120 },
+  boot: { name: 'Ботинок', price: 0 }, pack: { name: 'Пакет', price: 3 }
+};
+const MAX_ROD = 15;
+const rodPrice = (level) => 50 * 2 ** (level - 1); // каждая прокачка вдвое дороже
+const fishView = (u) => {
+  const f = u.fishing || {};
+  const rod = Math.min(MAX_ROD, Math.max(1, f.rod || 1));
+  return { rub: f.rub || 0, bag: f.bag || {}, rod, price: rod < MAX_ROD ? rodPrice(rod) : null };
+};
+// чем выше уровень удочки, тем чаще окунь и щука и реже мусор
+function rollFish(level) {
+  const w = { karas: 40, okun: 14 + 3 * level, shchuka: 2 + 2.2 * level, boot: Math.max(2, 16 - 2 * level), pack: Math.max(2, 12 - 1.5 * level) };
+  let n = Math.random() * Object.values(w).reduce((a, b) => a + b, 0);
+  for (const [name, weight] of Object.entries(w)) if ((n -= weight) < 0) return name;
+  return 'karas';
+}
+
 const publicUser = (u) => ({
-  nick: u.nick, avatar: cleanAvatar(u.avatar, u.owned), settings: u.settings, carrots: u.carrots || 0, owned: u.owned || []
+  nick: u.nick, avatar: cleanAvatar(u.avatar, u.owned), settings: u.settings, carrots: u.carrots || 0, owned: u.owned || [],
+  fishing: fishView(u)
 });
 
 // изменения одного аккаунта идут по очереди, чтобы не затирать друг друга
@@ -186,7 +207,10 @@ async function api(req, res, url) {
   }
 
   // сколько людей сейчас в игре (без обращения к базе)
-  if (req.method === 'GET' && url === '/api/online') return send(res, 200, { obby: players.size });
+  if (req.method === 'GET' && url === '/api/online') {
+    const count = (room) => [...players.values()].filter((p) => p.room === room).length;
+    return send(res, 200, { obby: count('obby'), fish: count('fish') });
+  }
 
   const session = await auth(req.headers.authorization);
   if (!session) return send(res, 401, { error: 'Нужно войти заново' });
@@ -210,7 +234,7 @@ async function api(req, res, url) {
       if ((u.carrots || 0) < SHOP[item]) return send(res, 402, { error: 'Не хватает морковок' });
       u.carrots -= SHOP[item];
       u.owned = [...(u.owned || []), item];
-      u.avatar = cleanAvatar({ ...u.avatar, [item]: true }, u.owned);
+      u.avatar = cleanAvatar({ ...u.avatar, ...(item === 'bear' ? { shirt: 'bear' } : { [item]: true }) }, u.owned);
       await store.save(key, u);
       send(res, 200, { user: publicUser(u) });
     });
@@ -266,17 +290,18 @@ function frame(opcode, payload) {
 const sendWs = (socket, data) => {
   if (!socket.destroyed && socket.writableLength < 200_000) socket.write(frame(1, Buffer.from(JSON.stringify(data))));
 };
-const broadcast = (data, except) => { for (const s of players.keys()) if (s !== except) sendWs(s, data); };
+const broadcast = (data, except, room) => { for (const [s, o] of players) if (s !== except && o.room === room) sendWs(s, data); };
 
 function drop(socket, code) {
   const p = players.get(socket);
-  if (p) { players.delete(socket); broadcast({ type: 'leave', id: p.id }); }
+  if (p) { players.delete(socket); stopCast(p.key); broadcast({ type: 'leave', id: p.id }, null, p.room); }
   if (code && !socket.destroyed) socket.end(frame(8, Buffer.from([code >> 8, code & 255])));
   else socket.destroy();
 }
 
 const num = (v) => (Number.isFinite(v) ? Math.max(-500, Math.min(500, v)) : 0);
-const cleanState = (s) => ({ x: num(s?.x), y: num(s?.y), z: num(s?.z), yaw: num(s?.yaw), vy: num(s?.vy), moving: s?.moving === true, ground: s?.ground === true });
+const cleanState = (s) => ({ x: num(s?.x), y: num(s?.y), z: num(s?.z), yaw: num(s?.yaw), vy: num(s?.vy), moving: s?.moving === true, ground: s?.ground === true,
+  rod: [0, 1, 2].includes(s?.rod) ? s.rod : 0, bite: s?.bite === true, cx: num(s?.cx), cz: num(s?.cz) });
 
 // морковка даётся, только если уровни пройдены по порядку
 const STAGES = [55, 92, 121, 157, 172]; // докуда надо дойти по оси z
@@ -298,24 +323,86 @@ async function reward(socket, p) {
   });
 }
 
+/* Рыбалка: поклёвку, улов и деньги считает сервер, чтобы нельзя было подделать */
+const casts = new Map(); // аккаунт -> { wait, bite }
+function stopCast(key) {
+  const c = casts.get(key);
+  if (c) { clearTimeout(c.wait); clearTimeout(c.bite); casts.delete(key); }
+}
+const CAST_DISTANCE = 5, STALL = { x: -8, z: -3 };
+const isLand = (x, z) => (Math.abs(x) < 12.5 && z > -12.5 && z < 3.5) || (Math.abs(x) < 2 && z >= 3 && z < 62);
+const nearStall = (s) => Math.hypot(s.x - STALL.x, s.z - STALL.z) < 7;
+
+async function fishMessage(socket, p, m) {
+  const key = p.key, s = p.state;
+  if (m.type === 'cast') {
+    stopCast(key);
+    // забросить можно только в воду недалеко от себя (те же размеры острова, что и в игре)
+    const tx = Number(m.cx), tz = Number(m.cz);
+    if (!Number.isFinite(tx) || !Number.isFinite(tz) || Math.hypot(tx - s.x, tz - s.z) > CAST_DISTANCE + 3 ||
+        isLand(tx, tz) || Math.abs(tx) > 80 || Math.abs(tz) > 80) return sendWs(socket, { type: 'nocast' });
+    const level = (await withUser(key, fishView)).rod;
+    const c = {};
+    casts.set(key, c);
+    c.wait = setTimeout(() => {
+      sendWs(socket, { type: 'bite' });
+      c.biting = true;
+      c.bite = setTimeout(() => { casts.delete(key); sendWs(socket, { type: 'escaped' }); }, 2500);
+    }, (3000 + Math.random() * 4500) / (1 + 0.07 * (level - 1)));
+    return;
+  }
+  if (m.type === 'reel') {
+    const c = casts.get(key);
+    if (!c || !c.biting) { stopCast(key); return sendWs(socket, { type: 'cancel' }); }
+    stopCast(key);
+    await withUser(key, async (u) => {
+      const f = u.fishing ||= { rub: 0, bag: {}, rod: 1 };
+      const item = rollFish(fishView(u).rod);
+      f.bag[item] = (f.bag[item] || 0) + 1;
+      await store.save(key, u);
+      sendWs(socket, { type: 'caught', item, fishing: fishView(u) });
+    });
+    return;
+  }
+  if (m.type !== 'sell' && m.type !== 'upgrade') return;
+  if (!nearStall(s)) return sendWs(socket, { type: 'inv', error: 'Подойди к рыбаку', fishing: await withUser(key, fishView) });
+  await withUser(key, async (u) => {
+    const f = u.fishing ||= { rub: 0, bag: {}, rod: 1 };
+    const view = fishView(u);
+    let sold = 0, error = null;
+    if (m.type === 'sell') {
+      for (const [item, count] of Object.entries(f.bag)) sold += (FISH[item]?.price || 0) * count;
+      f.rub = (f.rub || 0) + sold; f.bag = {};
+    } else if (view.price === null) error = 'Удочка уже самая лучшая';
+    else if (view.rub < view.price) error = 'Не хватает рублей';
+    else { f.rub -= view.price; f.rod = view.rod + 1; }
+    await store.save(key, u);
+    sendWs(socket, { type: 'inv', sold, error, fishing: fishView(u) });
+  });
+}
+
 async function onMessage(socket, m) {
   const p = players.get(socket);
   if ((m.type === 'state' || m.type === 'win') && p) {
     p.state = cleanState(m.state); p.dirty = true;
+    if (p.room === 'fish') return;
     track(p, p.state);
     if (m.type === 'win') await reward(socket, p);
     return;
   }
+  if (p && p.room === 'fish') return fishMessage(socket, p, m);
   if (m.type !== 'join' || p || socket.joining) return;
   socket.joining = true;
   const session = await auth(m.token);
   if (!session || socket.destroyed || players.size >= 40) return drop(socket, 4003);
   const { user, key } = session;
   for (const [other, o] of players) if (o.key === key) drop(other, 4001);
-  const me = { id: nextId++, key, nick: user.nick, avatar: cleanAvatar(user.avatar, user.owned), state: cleanState(m.state) };
+  const room = m.room === 'fish' ? 'fish' : 'obby';
+  const me = { id: nextId++, key, room, nick: user.nick, avatar: cleanAvatar(user.avatar, user.owned), state: cleanState(m.state) };
   const view = (o) => ({ id: o.id, nick: o.nick, avatar: o.avatar, state: o.state });
-  sendWs(socket, { type: 'welcome', id: me.id, now: Date.now(), players: [...players.values()].map(view) });
-  broadcast({ type: 'join', player: view(me) });
+  sendWs(socket, { type: 'welcome', id: me.id, now: Date.now(), fishing: fishView(user),
+    players: [...players.values()].filter((o) => o.room === room).map(view) });
+  broadcast({ type: 'join', player: view(me) }, null, room);
   players.set(socket, me);
 }
 
@@ -330,9 +417,11 @@ server.on('upgrade', (req, socket) => {
     buf = Buffer.concat([buf, chunk]);
     while (buf.length >= 2) {
       const opcode = buf[0] & 15, masked = buf[1] & 128;
-      let len = buf[1] & 127, at = 2;
-      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); at = 4; }
-      if (!masked || len === 127 || len > 4000) return drop(socket, 1009);
+      const marker = buf[1] & 127;
+      let len = marker, at = 2;
+      if (marker === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); at = 4; }
+      // marker 127 значит 64-битная длина: такие огромные сообщения нам не нужны
+      if (!masked || marker === 127 || len > 4000) return drop(socket, 1009);
       if (buf.length < at + 4 + len) return;
       const mask = buf.subarray(at, at + 4);
       const data = Buffer.from(buf.subarray(at + 4, at + 4 + len));
@@ -357,7 +446,7 @@ setInterval(() => {
   if (!moved.length) return;
   for (const p of moved) p.dirty = false;
   for (const [socket, me] of players) {
-    const list = moved.filter((p) => p !== me).map((p) => [p.id, p.state]);
+    const list = moved.filter((p) => p !== me && p.room === me.room).map((p) => [p.id, p.state]);
     if (list.length) sendWs(socket, { type: 'states', list });
   }
 }, 66).unref();

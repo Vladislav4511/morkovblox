@@ -58,10 +58,13 @@ const Obby = (() => {
     me.moving = len > 0.1;
     me.yaw = camYaw;
 
+    me.jumpT = Math.max(0, (me.jumpT || 0) - dt);
     if (swimming) {
-      const float = w.surface - 1.1;
-      me.vy += ((float - me.y) * 30 - me.vy * 6) * dt;
-      if (jumping && me.y < float + 0.3) me.vy = 9.5;
+      // плывёшь у поверхности; прыжок из воды сильный, чтобы запрыгнуть на берег
+      const float = w.surface - 0.6;
+      if (jumping && me.jumpT === 0 && me.y > float - 0.5) { me.vy = 9.2; me.jumpT = 0.45; }
+      if (me.jumpT > 0) me.vy -= GRAVITY * dt;
+      else me.vy += ((float - me.y) * 30 - me.vy * 6) * dt;
     } else {
       if (me.ground && jumping && !me.slide) me.vy = JUMP;
       me.vy -= GRAVITY * dt;

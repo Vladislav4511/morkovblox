@@ -39,11 +39,18 @@
 
   <main id="home" class="page">
     <h2>Игры</h2>
-    <button type="button" id="openObby" class="tile">
-      <span class="art" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-      <b>Обби</b>
-      <small class="online">…</small>
-    </button>
+    <div class="tiles">
+      <button type="button" id="openObby" class="tile">
+        <span class="art" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <b>Обби</b>
+        <small class="online" data-game="obby">…</small>
+      </button>
+      <button type="button" id="openFish" class="tile">
+        <span class="art pond" aria-hidden="true"><i></i><i></i><i></i></span>
+        <b>Рыбалка</b>
+        <small class="online" data-game="fish">…</small>
+      </button>
+    </div>
   </main>
 
   <main id="catalog" class="page" hidden>
@@ -83,8 +90,19 @@
     <span class="art big-art" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
     <div class="title"><span class="icon" aria-hidden="true">🏃</span><h2>Обби</h2></div>
     <p>5 уровней: прыжки по блокам, красные препятствия, озеро с рыбками, горка и крутящаяся палка. Пройди всё и получи 🥕 морковку.</p>
-    <p class="online">…</p>
+    <p class="online" data-game="obby">…</p>
     <button type="button" class="big" id="playObby">▶ Играть</button>
+  </div>
+</section>
+
+<section id="fishpage" class="sheet" hidden>
+  <div class="card">
+    <button type="button" class="close" data-close="fishpage" aria-label="Закрыть">✕</button>
+    <span class="art pond big-art" aria-hidden="true"><i></i><i></i><i></i></span>
+    <div class="title"><span class="icon" aria-hidden="true">🎣</span><h2>Рыбалка</h2></div>
+    <p>Возьми удочку, закинь её в озеро и дождись поклёвки. Продавай улов рыбаку за ₽ и прокачивай удочку. Игра идёт на весь экран, телефон нужно держать горизонтально.</p>
+    <p class="online" data-game="fish">…</p>
+    <button type="button" class="big" id="playFish">▶ Играть</button>
   </div>
 </section>
 
@@ -93,9 +111,9 @@
     <button type="button" class="close" data-close="shop" aria-label="Закрыть">✕</button>
     <h2>🛒 Магазин</h2>
     <p>У тебя: 🥕 <b id="shopCarrots">0</b></p>
-    <canvas id="shopView" aria-label="Примерка очков"></canvas>
-    <b>😎 Крутые читерские очки</b>
-    <button type="button" class="big" id="buy"></button>
+    <canvas id="shopView" aria-label="Примерка"></canvas>
+    <p class="note">Нажми на вещь, чтобы примерить</p>
+    <div id="shopItems"></div>
   </div>
 </section>
 
@@ -125,11 +143,54 @@
   </div>
 </section>
 
+<section id="fishing" hidden>
+  <canvas id="fworld"></canvas>
+  <div id="ftags"></div>
+  <button type="button" id="fgear" aria-label="Настройки игры">⚙️</button>
+  <button type="button" id="fbagbtn" aria-label="Инвентарь">🎒</button>
+  <div id="finv" class="card over" hidden>
+    <button type="button" class="close" id="finvclose" aria-label="Закрыть">✕</button>
+    <b id="finvtotal"></b>
+    <h2>🎒 Инвентарь</h2>
+    <div id="finvlist"></div>
+  </div>
+  <div id="fmenu" class="card over" hidden>
+    <label>Чувствительность камеры: <output id="fsensOut"></output>
+      <input id="fsens" type="range" min="0.2" max="3" step="0.1">
+    </label>
+    <button type="button" id="fresume">Продолжить</button>
+    <button type="button" id="fquit" class="big">Выйти из игры</button>
+  </div>
+  <div id="fhudbox"><b id="fhud"></b><span id="fnote" role="status"></span></div>
+  <div id="fcatch" hidden></div>
+  <p id="fhint"></p>
+  <div id="fpanel" class="card over" hidden>
+    <button type="button" class="close" id="fclose" aria-label="Закрыть">✕</button>
+    <h2>🧓 Рыбак</h2>
+    <p>Мои ₽: <b id="frub">0</b></p>
+    <div id="fbag"></div>
+    <button type="button" class="big" id="fsell">Продать всё</button>
+    <p>Удочка: уровень <b id="frod">1</b></p>
+    <button type="button" id="fupgrade"></button>
+    <p class="note">Чем выше уровень, тем реже мусор, чаще окунь и щука, и рыба клюёт быстрее. Каждая прокачка вдвое дороже.</p>
+    <p id="fmsg" class="note"></p>
+  </div>
+  <div id="fstick" aria-label="Джойстик"><i id="fknob"></i></div>
+  <button type="button" id="fact" hidden></button>
+  <div id="frotate"><span>📱↻</span><p>Поверни телефон горизонтально</p></div>
+  <div id="floader" hidden>
+    <span class="logo"><i></i>Морковь<b>блокс</b></span>
+    <p id="floaderText"></p>
+    <span class="track"><span id="fbar"></span></span>
+  </div>
+</section>
+
 <p id="toast" role="status"></p>
 <script src="/avatar.js"></script>
 <script src="/anim.js"></script>
 <script src="/level.js"></script>
 <script src="/game.js"></script>
+<script src="/fish.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

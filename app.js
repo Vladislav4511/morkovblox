@@ -57,11 +57,11 @@ $('#authForm').onsubmit = async (e) => {
 };
 
 function showAuth() {
-  Obby.stop();
+  Obby.stop(); Fishing.stop();
   token = null; user = null; storage.set(null);
   setTheme('light');
   $('#game').hidden = true;
-  $('#gamepage').hidden = $('#shop').hidden = true;
+  $('#gamepage').hidden = $('#fishpage').hidden = $('#shop').hidden = true;
   $('#auth').hidden = false;
 }
 
@@ -117,7 +117,8 @@ const ITEMS = [
   { slot: 'pants', id: 'jeans', name: '👖 Джинсы' },
   { slot: 'pants', id: 'shorts', name: '🩳 Шорты' },
   { slot: 'hat', id: 'ushanka', name: '🧢 Шапка-ушанка' },
-  { slot: 'glasses', id: 'glasses', name: '😎 Читерские очки', shop: true }
+  { slot: 'glasses', id: 'glasses', name: '😎 Читерские очки', shop: true },
+  { slot: 'shirt', id: 'bear', name: '🐻 Чёрная футболка с мишкой', shop: true }
 ];
 const PARTS = { head: 'Голова', torso: 'Туловище', arms: 'Руки', legs: 'Ноги' };
 
@@ -146,9 +147,9 @@ function renderCatalog() {
     btn.onclick = () => {
       if (toggle(it.slot)) a[it.slot] = !a[it.slot];
       else a[it.slot] = worn(it) ? null : it.id;
-      if (!toggle(it.slot) && worn(it)) a.colors[it.id] = a.skin.head;
       renderCatalog(); changed();
     };
+    if (it.id === 'bear') { a.colors.bear = '#161616'; row.append(btn); return row; } // мишку перекрасить нельзя
     const picker = colorInput(a.colors[it.id], 'Цвет: ' + it.name, (v) => a.colors[it.id] = v);
     picker.dataset.color = it.id;
     row.append(btn, picker);
@@ -159,10 +160,6 @@ function renderCatalog() {
     const s = document.createElement('span'); s.textContent = name;
     row.append(s, colorInput(a.skin[key], 'Цвет: ' + name, (v) => {
       a.skin[key] = v;
-      if (key === 'head') for (const id of [a.shirt, a.pants]) if (id) {
-        a.colors[id] = v;
-        $(`[data-color="${id}"]`).value = v;
-      }
     }));
     return row;
   }));
@@ -179,34 +176,47 @@ canvas.onpointermove = (e) => {
 canvas.onpointerup = canvas.onpointercancel = () => lastX = null;
 
 /* ---------- Морковки и магазин ---------- */
-const PRICE = 15;
+const SHOP_ITEMS = [
+  { id: 'glasses', name: '😎 Крутые читерские очки', price: 15, preview: { glasses: true }, bought: '😎' },
+  { id: 'bear', name: '🐻 Чёрная футболка с мишкой', price: 4, preview: { shirt: 'bear' }, bought: '🐻' }
+];
 function showCarrots(n) {
   user.carrots = n;
   $('#carrots').textContent = $('#shopCarrots').textContent = n;
 }
+const preview = (item) => shopView?.set({ ...user.avatar, ...item.preview });
 function showShop() {
-  const owned = user.owned.includes('glasses');
   showCarrots(user.carrots);
-  $('#buy').textContent = owned ? 'Куплено ✓' : `Купить за ${PRICE} 🥕`;
-  $('#buy').disabled = owned;
+  $('#shopItems').replaceChildren(...SHOP_ITEMS.map((item) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const name = document.createElement('button');
+    name.type = 'button'; name.textContent = item.name; name.onclick = () => preview(item);
+    const owned = user.owned.includes(item.id);
+    const buy = document.createElement('button');
+    buy.type = 'button'; buy.className = 'big'; buy.dataset.buy = item.id;
+    buy.textContent = owned ? 'Куплено ✓' : `${item.price} 🥕`;
+    buy.disabled = owned;
+    buy.onclick = () => buyItem(item);
+    row.append(name, buy);
+    return row;
+  }));
+}
+async function buyItem(item) {
+  if (user.carrots < item.price) return toast(`Не хватает морковок: нужно ещё ${item.price - user.carrots}. Проходи Обби!`);
+  try {
+    await flush();
+    const res = await api('/api/buy', { item: item.id });
+    user.owned = res.user.owned; user.carrots = res.user.carrots; user.avatar = res.user.avatar;
+    renderCatalog(); view?.set(user.avatar);
+    toast(`Куплено и надето! ${item.bought}`);
+  } catch (e) { toast(e.message); }
+  showShop(); preview(item);
 }
 $('#openShop').onclick = () => {
   $('#shop').hidden = false;
   showShop();
   shopView ||= createAvatarView($('#shopView'));
-  shopView?.set({ ...user.avatar, glasses: true });
-};
-$('#buy').onclick = async () => {
-  if (user.carrots < PRICE) return toast(`Не хватает морковок: нужно ещё ${PRICE - user.carrots}. Проходи Обби!`);
-  $('#buy').disabled = true;
-  try {
-    await flush();
-    const res = await api('/api/buy', { item: 'glasses' });
-    user.owned = res.user.owned; user.carrots = res.user.carrots; user.avatar = res.user.avatar;
-    renderCatalog(); view?.set(user.avatar);
-    toast('Очки куплены и надеты! 😎');
-  } catch (e) { toast(e.message); }
-  showShop();
+  preview(SHOP_ITEMS[0]);
 };
 $$('[data-close]').forEach((b) => b.onclick = () => $('#' + b.dataset.close).hidden = true);
 
@@ -214,12 +224,13 @@ $$('[data-close]').forEach((b) => b.onclick = () => $('#' + b.dataset.close).hid
 const plural = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'игрок' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'игрока' : 'игроков');
 async function showOnline() {
   if (!user || $('#home').hidden || document.hidden) return;
-  let text;
   try {
-    const { obby } = await api('/api/online');
-    text = `${obby} ${plural(obby)} на сервере`;
-  } catch { text = 'Нет связи с сервером'; }
-  $$('.online').forEach((el) => el.textContent = text);
+    const counts = await api('/api/online');
+    for (const el of $$('.online')) {
+      const n = counts[el.dataset.game] ?? 0;
+      el.textContent = `${n} ${plural(n)} на сервере`;
+    }
+  } catch { $$('.online').forEach((el) => el.textContent = 'Нет связи с сервером'); }
 }
 setInterval(showOnline, 3000);
 
@@ -230,6 +241,21 @@ $('#playObby').onclick = () => {
   Obby.start({
     token, avatar: user.avatar, settings: user.settings, notify: toast,
     onCarrots: showCarrots,
+    onStop: () => setTimeout(showOnline, 500),
+    onSettings() {
+      $('#sens').value = user.settings.sensitivity;
+      $('#sensOut').textContent = (+user.settings.sensitivity).toFixed(1);
+      save({ settings: user.settings });
+    }
+  });
+};
+
+$('#openFish').onclick = () => { $('#fishpage').hidden = false; showOnline(); };
+$('#playFish').onclick = () => {
+  flush();
+  $('#fishpage').hidden = true;
+  Fishing.start({
+    token, avatar: user.avatar, settings: user.settings, notify: toast,
     onStop: () => setTimeout(showOnline, 500),
     onSettings() {
       $('#sens').value = user.settings.sensitivity;

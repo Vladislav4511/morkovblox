@@ -27,6 +27,7 @@ const Level = (() => {
   solid(0, 3, 94.7, 12, 4, 6, '#f5c542');
   const water = { x: 6, z0: 97.7, z1: 121.7, surface: 2.6 };
   decor.push(box(0, 0.6, 109.7, 12, 4, 24, '#2f8fe0'));
+  solid(0, -1, 109.7, 12, 1, 24, '#2a6fb0'); // дно: под блоки не провалиться
   for (const s of [-1, 1]) solid(s * 6.5, 5, 109.7, 1, 8, 24, '#d9b36c');
   for (let i = 0; i < 7; i++)
     fish.push({ z: 101 + i * 2.8, speed: 1.1 + (i % 3) * 0.35, phase: i * 1.7, color: ['#ff8a2b', '#ff4f8b', '#ffd23f'][i % 3] });
