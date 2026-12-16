@@ -3,7 +3,7 @@ const Fishing = (() => {
   const $ = (s) => document.querySelector(s);
   const root = $('#fishing'), canvas = $('#fworld'), tags = $('#ftags'), loader = $('#floader');
   const SCALE = 0.34, HALF = 0.4, SPEED = 5.2, LOADING = 3000, NAME_DISTANCE = 9, CAST = 5;
-  const STALL = { x: -8, z: -3 }, RACK = { x: 6, z: -1 }, NPC = { x: -8, z: -4.5 };
+  const NPC = { x: 0, z: -2.3 };
   const NAMES = { karas: 'Карась', okun: 'Окунь', shchuka: 'Щука', boot: 'Ботинок', pack: 'Пакет' };
   const ICONS = { karas: '🐟', okun: '🐠', shchuka: '🦈', boot: '👢', pack: '🛍️' };
   const PRICES = { karas: 25, okun: 60, shchuka: 120, boot: 0, pack: 3 };
@@ -15,37 +15,26 @@ const Fishing = (() => {
   const block = (x0, x1, z0, z1) => rects.push([x0, x1, z0, z1]);
 
   add(0, -1.5, 0, 400, 2, 400, '#2f8fe0');            // озеро вокруг острова, поверхность на -0.5
-  add(0, -0.2, -4.5, 25, 0.4, 15, '#b98b5a');       // деревянный причал, верх на 0
-  add(0, -0.2, 31.5, 3.2, 0.4, 57, '#b98b5a');       // длинный мост
-  for (let z = -11.5; z < 59.5; z += 1.5) add(0, 0.01, z, z < 3 ? 25 : 3.2, 0.04, 0.08, '#8a5a30');
-  for (let z = -11; z < 59.5; z += 4) for (const s of (z < 3 ? [-11.5, -4, 4, 11.5] : [-1.5, 1.5])) add(s, -0.85, z, 0.25, 1.6, 0.25, '#7a5a38');
+  add(0, -0.2, 28, 4.4, 0.4, 64, '#b98b5a');         // длинный мост, верх на 0
+  for (let z = -3.5; z < 59.5; z += 1.5) add(0, 0.01, z, 4.4, 0.04, 0.08, '#8a5a30');
+  for (let z = -3; z < 59.5; z += 4) for (const s of [-2, 2]) add(s, -0.85, z, 0.25, 1.6, 0.25, '#7a5a38');
 
-  // ларёк рыбака
-  add(-8, 1.5, -6.2, 5, 3, 0.4, '#c9894a');
-  add(-10.4, 1.5, -4.6, 0.4, 3, 3.2, '#c9894a');
-  add(-5.6, 1.5, -4.6, 0.4, 3, 3.2, '#c9894a');
-  add(-8, 0.55, -2.9, 4.6, 1.1, 0.8, '#8a5a30');
-  for (let i = 0; i < 6; i++) add(-10.4 + 0.97 * i + 0.485, 3.15, -4.6, 0.97, 0.3, 3.8, i % 2 ? '#ffffff' : '#e8505b');
-  add(-8, 3.9, -2.7, 2.6, 0.9, 0.15, '#2b2118');
-  add(-8.3, 3.9, -2.6, 0.8, 0.35, 0.05, '#ff8a2b'); add(-7.8, 3.95, -2.6, 0.3, 0.25, 0.05, '#ff8a2b');
-  add(-6.4, 1.25, -2.9, 0.5, 0.3, 0.5, '#ffd23f'); add(-9.5, 1.25, -2.9, 0.6, 0.3, 0.4, '#a0a8b8');
-  block(-10.6, -5.4, -6.4, -6.0); block(-10.6, -10.2, -6.2, -3.0); block(-5.8, -5.4, -6.2, -3.0); block(-10.3, -5.7, -3.3, -2.5);
-
-  // стойка с удочками
-  add(5.3, 0.9, -1, 0.2, 1.8, 0.2, '#7a5a38'); add(6.7, 0.9, -1, 0.2, 1.8, 0.2, '#7a5a38');
-  add(6, 1.7, -1, 1.5, 0.15, 0.15, '#7a5a38');
-  for (const x of [5.65, 6, 6.35]) { add(x, 0.95, -0.95, 0.07, 1.8, 0.07, '#8a5a30'); add(x, 0.1, -0.95, 0.12, 0.2, 0.12, '#e8505b'); }
-  add(6, 2.1, -1, 1.4, 0.4, 0.1, '#2b2118');
-  block(5.2, 6.8, -1.2, -0.8);
+  // ларёк рыбака в конце моста
+  add(0, 1.5, -4.2, 4.8, 3, 0.4, '#c9894a');
+  for (const s of [-1, 1]) add(s * 2.2, 1.5, -2.3, 0.4, 3, 3.6, '#c9894a');
+  add(0, 0.55, -0.7, 4.0, 1.1, 0.8, '#8a5a30');
+  for (let i = 0; i < 6; i++) add(-2.4 + 0.8 * i + 0.4, 3.15, -2.3, 0.8, 0.3, 4.2, i % 2 ? '#ffffff' : '#e8505b');
+  add(0, 3.9, -0.15, 2.6, 0.9, 0.15, '#2b2118');
+  add(-0.3, 3.9, -0.05, 0.8, 0.35, 0.05, '#ff8a2b'); add(0.2, 3.95, -0.05, 0.3, 0.25, 0.05, '#ff8a2b');
+  add(1.5, 1.25, -0.7, 0.5, 0.3, 0.5, '#ffd23f'); add(-1.4, 1.25, -0.7, 0.6, 0.3, 0.4, '#a0a8b8');
 
   // холмы вдали, облака
-  for (const [x, z, h] of [[-50, -80, 9], [-10, -95, 14], [40, -85, 11], [75, -60, 8], [-85, -40, 10]]) add(x, h / 2 - 0.5, z, 46, h, 30, '#5fae6a');
   for (const [x, y, z] of [[-16, 20, 30], [18, 24, 50], [-30, 22, -30], [30, 21, -20], [0, 26, 70]])
     add(x, y, z, 7, 1.5, 3.5, '#f4f8ff'), add(x + 1, y + 1.1, z, 3.5, 1, 2.4, '#f4f8ff');
 
-  const lands = (x, z) => (Math.abs(x) < 12.5 && z > -12.5 && z < 3.5) || (Math.abs(x) < 2 && z >= 3 && z < 62);
+  const lands = (x, z) => Math.abs(x) < 2.4 && z > -4.5 && z < 62;
   const walkable = (x, z) =>
-    ((Math.abs(x) < 11.7 && z > -11.7 && z < 3) || (Math.abs(x) < 1.3 && z >= 2.9 && z < 59.2)) &&
+    (Math.abs(x) < 1.9 && z > 0.2 && z < 59.2) &&
     !rects.some(([x0, x1, z0, z1]) => x > x0 - HALF && x < x1 + HALF && z > z0 - HALF && z < z1 + HALF);
   const inWater = (x, z) => !lands(x, z) && Math.abs(x) < 80 && Math.abs(z) < 80;
 
@@ -55,10 +44,19 @@ const Fishing = (() => {
   const npcBoxes = buildAvatar({ skin: { head: '#e0a77a', torso: '#2f6fb0', arms: '#e0a77a', legs: '#3b4252' }, shirt: 'stripes', pants: 'jeans', hat: true, glasses: false, colors });
   const npcPose = createPose();
   let npcYaw = 0;
-  const rodBoxes = [
-    { pos: [1.52, 2.1, 1.9], size: [0.12, 0.12, 3.8], color: '#8a5a30', limb: 'ra', side: 1, pivot: [1.3, 3.7] },
-    { pos: [1.52, 2.1, 0.5], size: [0.17, 0.17, 0.7], color: '#2b2118', limb: 'ra', side: 1, pivot: [1.3, 3.7] }
-  ];
+  // цвет удочки зависит от уровня: 1 коричневая, 2 зелёная, 3 жёлтая, 4 оранжевая, 5 красная...
+  const PAL = ['#8a5a30', '#3fbf4f', '#f2cc2a', '#f28a1e', '#e0392f', '#ec5fa8', '#9250d6', '#3b6fe0', '#27c3d6', '#c8d0dc', '#ffd84a', '#1fd6a0', '#ff4fd8', '#5b3ff2', '#ffffff'];
+  const tier = (l) => PAL[Math.max(1, Math.min(15, l || 1)) - 1];
+  const rodSvg = (c) => `<svg viewBox="0 0 60 60" width="100%" height="100%"><path d="M10 54 L46 8" stroke="${c}" stroke-width="5" stroke-linecap="round"/><circle cx="20" cy="40" r="5" fill="#2b2118" stroke="#fff" stroke-width="1.5"/><path d="M46 8 Q54 20 50 36" stroke="#fff" stroke-width="1.5" fill="none"/><circle cx="50" cy="40" r="3" fill="none" stroke="#fff" stroke-width="2"/></svg>`;
+  const rodCache = new Map();
+  const rodFor = (l) => {
+    l = Math.max(1, Math.min(15, l || 1));
+    if (!rodCache.has(l)) rodCache.set(l, [
+      { pos: [1.52, 2.1, 1.9], size: [0.12, 0.12, 3.8], color: tier(l), limb: 'ra', side: 1, pivot: [1.3, 3.7] },
+      { pos: [1.52, 2.1, 0.5], size: [0.17, 0.17, 0.7], color: '#2b2118', limb: 'ra', side: 1, pivot: [1.3, 3.7] }
+    ]);
+    return rodCache.get(l);
+  };
 
   /* ---------- Состояние ---------- */
   let r = null, active = false, busy = false, frame = 0, last = 0, me, camYaw, camPitch, panelOpen = false, ctx = null;
@@ -71,7 +69,14 @@ const Fishing = (() => {
 
   const bagCount = () => Object.values(inv.bag).reduce((a, b) => a + b, 0);
   const bagValue = () => Object.entries(inv.bag).reduce((a, [k, n]) => a + (PRICES[k] || 0) * n, 0);
-  function hud() { $('#fhud').textContent = `₽ ${inv.rub}  ·  🎣 ур. ${inv.rod}  ·  🎒 ${bagCount()}`; if (!$('#finv').hidden) renderInv(); }
+  function hud() {
+    $('#frubpill').textContent = `₽ ${inv.rub}`;
+    $('#frodlv').textContent = `${inv.rod} LVL`;
+    $('#frodslot').style.setProperty('--tier', tier(inv.rod));
+    $('#frodslot i').innerHTML = rodSvg(tier(inv.rod));
+    $('#fheld').innerHTML = rodSvg(tier(inv.rod));
+    if (!$('#finv').hidden) renderInv();
+  }
   function note(text, ms = 2200) {
     $('#fnote').textContent = text;
     clearTimeout(noteTimer);
@@ -85,8 +90,8 @@ const Fishing = (() => {
     catchTimer = setTimeout(() => el.hidden = true, 2400);
   }
   function reset() {
-    me = { x: 0, y: 0, z: 1, vy: 0, yaw: 0, ground: true, moving: false, rod: 0, bite: false, cx: 0, cz: 0 };
-    camYaw = 0; camPitch = 0.12; panelOpen = false;
+    me = { x: 0, y: 0, z: 6, vy: 0, yaw: 0, ground: true, moving: false, rod: 1, bite: false, cx: 0, cz: 0 };
+    camYaw = 0; camPitch = 0.12; panelOpen = false; root.classList.remove('inv-open');
     $('#fpanel').hidden = true; $('#finv').hidden = true; $('#fcatch').hidden = true;
   }
 
@@ -97,8 +102,6 @@ const Fishing = (() => {
   const canCast = () => { const t = target(); return inWater(t.x, t.z); };
 
   const actions = {
-    take() { me.rod = 1; note('Удочка в руках! Иди к воде'); },
-    put() { me.rod = 0; },
     cast() {
       const t = target();
       if (!inWater(t.x, t.z)) return;
@@ -110,18 +113,14 @@ const Fishing = (() => {
   };
 
   function updateContext() {
-    ctx = null; let hint = '';
+    ctx = null;
     if (panelOpen) ctx = null;
-    else if (me.rod === 2) { ctx = me.bite ? { label: 'Тянуть!', act: 'reel', hot: true } : { label: 'Смотать', act: 'reel' }; hint = me.bite ? '' : 'Ждём поклёвку…'; }
-    else if (dist(NPC) < 5) ctx = { label: '💬 Рыбак', act: 'talk' };
-    else if (me.rod === 0) { if (dist(RACK) < 3.2) ctx = { label: '🎣 Взять удочку', act: 'take' }; else hint = 'Возьми удочку у стойки'; }
-    else if (dist(RACK) < 3.2) ctx = { label: 'Положить удочку', act: 'put' };
+    else if (me.rod === 2) ctx = me.bite ? { label: 'Тянуть!', act: 'reel', hot: true } : { label: 'Смотать', act: 'reel' };
+    else if (dist(NPC) < 4) ctx = { label: '💬 Рыбак', act: 'talk' };
     else if (canCast()) ctx = { label: '🎣 Закинуть', act: 'cast' };
-    else hint = 'Подойди к воде и повернись к ней';
     const b = $('#fact');
     b.hidden = !ctx; b.textContent = ctx?.label || '';
     b.classList.toggle('hot', !!ctx?.hot);
-    $('#fhint').textContent = hint;
   }
   function doAction() { if (active && ctx) actions[ctx.act](); }
 
@@ -146,8 +145,8 @@ const Fishing = (() => {
     $('#fupgrade').disabled = max || inv.rub < inv.price;
     $('#fmsg').textContent = message || '';
   }
-  function openPanel() { panelOpen = true; keys.clear(); renderPanel(); $('#fpanel').hidden = false; }
-  $('#fclose').onclick = () => { panelOpen = false; $('#fpanel').hidden = true; };
+  function openPanel() { panelOpen = true; keys.clear(); root.classList.add('inv-open'); renderPanel(); $('#fpanel').hidden = false; }
+  $('#fclose').onclick = () => { panelOpen = false; root.classList.remove('inv-open'); $('#fpanel').hidden = true; };
   $('#fsell').onclick = () => sendWs({ type: 'sell' });
   $('#fupgrade').onclick = () => sendWs({ type: 'upgrade' });
 
@@ -198,7 +197,7 @@ const Fishing = (() => {
       if (to.rod === 2) bobber(to.cx, to.cz, to.bite, t);
       if (Math.hypot(p.x - me.x, p.z - me.z) < 0.8) { p.tag.hidden = true; continue; }
       r.avatar(p.boxes, p.x, 0, p.z, p.yaw, SCALE, p.pose);
-      if (to.rod > 0) r.avatar(rodBoxes, p.x, 0, p.z, p.yaw, SCALE, p.pose);
+      if (to.rod > 0) r.avatar(rodFor(to.lv), p.x, 0, p.z, p.yaw, SCALE, p.pose);
       tagFor(p.tag, p.x, 2.35, p.z, project, dist(p) < NAME_DISTANCE);
     }
   }
@@ -233,7 +232,7 @@ const Fishing = (() => {
 
   /* ---------- Мультиплеер ---------- */
   const state = () => ({ x: +me.x.toFixed(2), y: 0, z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(2), vy: 0, moving: me.moving,
-    ground: true, rod: me.rod, bite: me.bite, cx: +me.cx.toFixed(1), cz: +me.cz.toFixed(1) });
+    ground: true, lv: inv.rod, rod: me.rod, bite: me.bite, cx: +me.cx.toFixed(1), cz: +me.cz.toFixed(1) });
 
   function removePlayer(id) { others.get(id)?.tag.remove(); others.delete(id); }
   function addPlayer(p) {
@@ -255,7 +254,7 @@ const Fishing = (() => {
       else if (m.type === 'escaped') { me.rod = 1; me.bite = false; note('Рыба ушла…'); }
       else if (m.type === 'cancel') { me.rod = 1; me.bite = false; }
       else if (m.type === 'nocast') { me.rod = 1; note('Сюда не закинуть'); }
-      else if (m.type === 'caught') { me.rod = 1; me.bite = false; inv = m.fishing; hud(); showCatch(m.item); }
+      else if (m.type === 'caught') { me.rod = 1; me.bite = false; $('#fnote').textContent = ''; inv = m.fishing; hud(); showCatch(m.item); }
       else if (m.type === 'inv') {
         inv = m.fishing; hud();
         renderPanel(m.error || (m.sold ? `Продано на ${m.sold} ₽` : ''));
@@ -326,10 +325,12 @@ const Fishing = (() => {
   }
 
   function renderInv() {
-    $('#finvtotal').textContent = `Всего: ${bagCount()}`;
+    $('#finvtotal').textContent = `Всего: ${bagCount() + 1}`;
     const list = $('#finvlist'); list.replaceChildren();
     const entries = Object.entries(inv.bag).filter(([, n]) => n > 0);
-    if (!entries.length) { const p = document.createElement('p'); p.textContent = 'Пока пусто. Поймай что-нибудь!'; list.append(p); }
+    const rod = document.createElement('div'); rod.className = 'fslot'; rod.style.setProperty('--tier', tier(inv.rod));
+    rod.innerHTML = `<i>${rodSvg(tier(inv.rod))}</i><b>Удочка</b><span></span>`; rod.children[2].textContent = `${inv.rod} LVL`;
+    list.append(rod);
     for (const [item, n] of entries) {
       const d = document.createElement('div'); d.className = 'fslot';
       d.innerHTML = '<i></i><b></b><span></span>';
@@ -338,8 +339,8 @@ const Fishing = (() => {
       list.append(d);
     }
   }
-  $('#fbagbtn').onclick = () => { if (!$('#finv').hidden) { $('#finv').hidden = true; panelOpen = false; return; } panelOpen = true; keys.clear(); renderInv(); $('#finv').hidden = false; };
-  $('#finvclose').onclick = () => { $('#finv').hidden = true; panelOpen = false; };
+  $('#fbagbtn').onclick = () => { if (!$('#finv').hidden) { $('#finv').hidden = true; panelOpen = false; root.classList.remove('inv-open'); return; } panelOpen = true; keys.clear(); root.classList.add('inv-open'); renderInv(); $('#finv').hidden = false; };
+  $('#finvclose').onclick = () => { $('#finv').hidden = true; panelOpen = false; root.classList.remove('inv-open'); };
   $('#fgear').onclick = () => $('#fmenu').hidden = !$('#fmenu').hidden;
   $('#fresume').onclick = () => $('#fmenu').hidden = true;
   $('#fsens').oninput = (e) => {
@@ -395,5 +396,5 @@ const Fishing = (() => {
     clearTimeout(loadTimer); disconnect(); close();
   }
 
-  return { start, stop, debug: () => ({ me, others, inv, ctx, keys }) };
+  return { start, stop, debug: () => ({ me, others, inv, ctx, keys, hud, turn: (y) => { camYaw = y; } }) };
 })();

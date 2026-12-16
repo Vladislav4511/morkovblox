@@ -292,3 +292,10 @@ $('#logout').onclick = async () => {
     $('#authError').textContent = 'Нет связи с сервером, обнови страницу';
   }
 })();
+
+// каждое нажатие на экран включает полноэкранный режим (в играх этим занимаются сами игры)
+document.addEventListener('pointerup', () => {
+  if (document.fullscreenElement) return;
+  if (document.querySelector('#obby:not([hidden]), #fishing:not([hidden])')) return;
+  document.documentElement.requestFullscreen?.().catch(() => {});
+});

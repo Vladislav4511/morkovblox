@@ -301,7 +301,7 @@ function drop(socket, code) {
 
 const num = (v) => (Number.isFinite(v) ? Math.max(-500, Math.min(500, v)) : 0);
 const cleanState = (s) => ({ x: num(s?.x), y: num(s?.y), z: num(s?.z), yaw: num(s?.yaw), vy: num(s?.vy), moving: s?.moving === true, ground: s?.ground === true,
-  rod: [0, 1, 2].includes(s?.rod) ? s.rod : 0, bite: s?.bite === true, cx: num(s?.cx), cz: num(s?.cz) });
+  lv: Math.max(1, Math.min(15, Math.round(num(s?.lv)) || 1)), rod: [0, 1, 2].includes(s?.rod) ? s.rod : 0, bite: s?.bite === true, cx: num(s?.cx), cz: num(s?.cz) });
 
 // морковка даётся, только если уровни пройдены по порядку
 const STAGES = [55, 92, 121, 157, 172]; // докуда надо дойти по оси z
@@ -329,8 +329,8 @@ function stopCast(key) {
   const c = casts.get(key);
   if (c) { clearTimeout(c.wait); clearTimeout(c.bite); casts.delete(key); }
 }
-const CAST_DISTANCE = 5, STALL = { x: -8, z: -3 };
-const isLand = (x, z) => (Math.abs(x) < 12.5 && z > -12.5 && z < 3.5) || (Math.abs(x) < 2 && z >= 3 && z < 62);
+const CAST_DISTANCE = 5, STALL = { x: 0, z: -2.3 };
+const isLand = (x, z) => Math.abs(x) < 2.4 && z > -4.5 && z < 62;
 const nearStall = (s) => Math.hypot(s.x - STALL.x, s.z - STALL.z) < 7;
 
 async function fishMessage(socket, p, m) {
