@@ -180,3 +180,14 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 .gm-editing .gm-ed{outline:3px dashed #fff;outline-offset:4px;touch-action:none;pointer-events:auto!important}
 .gm-editing .gm-ed.gm-pick{outline-color:#ffd23f;outline-style:solid}
 @media (max-height:480px){.gm-player img{width:54px;height:68px}.gm-players{grid-template-columns:repeat(auto-fill,minmax(90px,1fr))}.gm-body{padding:8px;gap:6px}}
+
+/* эффекты улова */
+#fburst{position:absolute;left:50%;top:38%;width:0;height:0;pointer-events:none;z-index:3}
+#fburst i{position:absolute;left:0;top:0;font-style:normal;animation:burst .9s ease-out forwards;opacity:0;line-height:1}
+#fburst .dust{border-radius:50%;filter:blur(1px)}
+#fburst .drop{border-radius:50%;box-shadow:0 0 8px #fff}
+#fburst .star{text-shadow:0 0 8px #ffd23f;animation-name:burstStar;animation-duration:1.2s}
+@keyframes burst{0%{opacity:1;transform:translate(-50%,-50%) scale(.3)}70%{opacity:.9}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(1.2)}}
+@keyframes burstStar{0%{opacity:1;transform:translate(-50%,-50%) scale(.2) rotate(0)}60%{opacity:1}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(1.3) rotate(240deg)}}
+#fcatch.pop{animation:catchPop .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes catchPop{from{transform:translate(-50%,-50%) scale(.3);opacity:0}to{transform:translate(-50%,-50%) scale(1);opacity:1}}

@@ -204,7 +204,7 @@ function rollFish(level) {
 }
 
 const publicUser = (u) => ({
-  nick: u.nick, id: u.id, admin: isAdmin(u), avatar: cleanAvatar(u.avatar, u.owned), settings: u.settings, carrots: u.carrots || 0, owned: u.owned || [],
+  nick: u.nick, id: u.id, admin: isAdmin(u), avatar: cleanAvatar(u.avatar, u.owned), settings: u.settings, carrots: u.carrots || 0, owned: (u.owned || []).filter((id) => !String(id).startsWith('c_') || shopData.items[id]),
   ownedItems: Object.fromEntries((u.owned || []).filter((id) => shopData.items[id]).map((id) => [id, pubItem(shopData.items[id])])),
   fishing: fishView(u)
 });
@@ -523,8 +523,8 @@ async function fishMessage(socket, p, m) {
       const f = u.fishing ||= { rub: 0, bag: {}, rod: 1 };
       const item = rollFish(fishView(u).rod);
       f.bag[item] = (f.bag[item] || 0) + 1;
+      sendWs(socket, { type: 'caught', item, fishing: fishView(u) }); // рыба сразу, база сохранится следом
       await store.save(key, u);
-      sendWs(socket, { type: 'caught', item, fishing: fishView(u) });
     });
     return;
   }

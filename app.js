@@ -224,7 +224,7 @@ function showShop() {
       ban.type = 'button'; ban.textContent = '🚫'; ban.title = 'Забанить вещь';
       ban.onclick = async () => {
         if (!confirm(`Убрать «${item.name}» из магазина навсегда?`)) return;
-        try { await api('/api/admin/hide-item', { id: item.id }); toast('Вещь забанена'); await loadCommunity(); renderCatalog(); view?.set(av()); } catch (e) { toast(e.message); }
+        try { await api('/api/admin/hide-item', { id: item.id }); toast('Вещь забанена'); const me = await api('/api/me'); Object.assign(user, me.user); await loadCommunity(); renderCatalog(); view?.set(av()); } catch (e) { toast(e.message); }
       };
       row.append(ban);
     }

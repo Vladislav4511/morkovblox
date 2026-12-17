@@ -93,6 +93,28 @@ const Fishing = (() => {
     clearTimeout(noteTimer);
     noteTimer = setTimeout(() => $('#fnote').textContent = '', ms);
   }
+  // эффект улова: мусор — коричневая пыль, обычная рыба — белые брызги, редкая — звёзды
+  function burst(kind) {
+    const box = $('#fburst'); box.replaceChildren();
+    const n = kind === 'rare' ? 26 : 18;
+    for (let i = 0; i < n; i++) {
+      const p = document.createElement('i'), a = Math.random() * Math.PI * 2, d = 60 + Math.random() * (kind === 'rare' ? 140 : 100);
+      p.style.setProperty('--dx', `${Math.cos(a) * d}px`); p.style.setProperty('--dy', `${Math.sin(a) * d - (kind === 'junk' ? -30 : 20)}px`);
+      p.style.animationDelay = `${Math.random() * 0.12}s`;
+      if (kind === 'rare') {
+        p.textContent = i % 2 ? '★' : '✦';
+        p.style.color = ['#ffd23f', '#fff6b0', '#ffffff', '#ffb347', '#9be8ff'][i % 5];
+        p.style.fontSize = `${14 + Math.random() * 18}px`; p.className = 'star';
+      } else {
+        const sz = (kind === 'junk' ? 12 : 8) + Math.random() * (kind === 'junk' ? 16 : 10);
+        p.style.width = p.style.height = `${sz}px`;
+        p.style.background = kind === 'junk' ? ['#8a5a30', '#6b4423', '#a9723f'][i % 3] : '#ffffff';
+        p.className = kind === 'junk' ? 'dust' : 'drop';
+      }
+      box.append(p);
+    }
+    clearTimeout(burst.t); burst.t = setTimeout(() => box.replaceChildren(), 1400);
+  }
   function showCatch(item) {
     const el = $('#fcatch');
     el.innerHTML = '<b></b><small></small>';
@@ -100,7 +122,8 @@ const Fishing = (() => {
     el.children[1].textContent = RARE[item] ? 'Редкая' : (item === 'boot' || item === 'pack') ? 'Мусор' : 'Обычная';
     el.classList.toggle('rare', !!RARE[item]);
     Sound.play(RARE[item] ? 'rare' : (item === 'boot' || item === 'pack') ? 'junk' : 'common');
-    el.hidden = false;
+    el.hidden = false; el.className = el.className.replace(/ ?pop/g, ''); void el.offsetWidth; el.classList.add('pop');
+    burst(RARE[item] ? 'rare' : (item === 'boot' || item === 'pack') ? 'junk' : 'common');
     clearTimeout(catchTimer);
     catchTimer = setTimeout(() => el.hidden = true, 2400);
   }
@@ -122,11 +145,11 @@ const Fishing = (() => {
       me.rod = 2; me.bite = false; me.cx = t.x; me.cz = t.z;
       sendWs({ type: 'cast', cx: t.x, cz: t.z });
     },
-    reel() { sendWs({ type: 'reel' }); },
+    reel() { if (me.pulling) return; me.pulling = true; setTimeout(() => { if (me) me.pulling = false; }, 3000); sendWs({ type: 'reel' }); },
     // убрать удочку из рук или достать её снова
     toggleRod() {
       if (panelOpen) return;
-      if (held && me.rod === 2) sendWs({ type: 'reel' });
+      if (held && me.rod === 2) actions.reel();
       held = !held; if (!held) { me.rod = 1; me.bite = false; }
       hud(); updateContext();
     },
@@ -136,6 +159,7 @@ const Fishing = (() => {
   function updateContext() {
     ctx = null;
     if (panelOpen) ctx = null;
+    else if (me.pulling) ctx = null;
     else if (me.rod === 2) ctx = me.bite ? { label: 'Тянуть!', act: 'reel', hot: true } : { label: 'Смотать', act: 'reel' };
     else if (dist(NPC) < 4) ctx = { label: '💬 Рыбак', act: 'talk' };
     const b = $('#fact');
@@ -302,10 +326,10 @@ const Fishing = (() => {
       else if (m.type === 'leave') removePlayer(m.id);
       else if (m.type === 'states') for (const [id, s] of m.list) { const p = others.get(id); if (p) p.to = s; }
       else if (m.type === 'bite') { me.bite = true; navigator.vibrate?.(200); note('Клюёт! Тяни!', 2500); }
-      else if (m.type === 'escaped') { me.rod = 1; me.bite = false; note('Рыба ушла…'); }
-      else if (m.type === 'cancel') { me.rod = 1; me.bite = false; }
-      else if (m.type === 'nocast') { me.rod = 1; note('Сюда не закинуть'); }
-      else if (m.type === 'caught') { me.rod = 1; me.bite = false; $('#fnote').textContent = ''; inv = m.fishing; hud(); showCatch(m.item); }
+      else if (m.type === 'escaped') { me.pulling = false; me.rod = 1; me.bite = false; note('Рыба ушла…'); }
+      else if (m.type === 'cancel') { me.pulling = false; me.rod = 1; me.bite = false; }
+      else if (m.type === 'nocast') { me.pulling = false; me.rod = 1; note('Сюда не закинуть'); }
+      else if (m.type === 'caught') { me.pulling = false; me.rod = 1; me.bite = false; $('#fnote').textContent = ''; inv = m.fishing; hud(); showCatch(m.item); }
       else if (m.type === 'inv') {
         inv = m.fishing; hud();
         renderPanel(m.sold ? `Продано на ${m.sold} ₽` : '');
@@ -467,5 +491,5 @@ const Fishing = (() => {
     clearTimeout(loadTimer); disconnect(); close();
   }
 
-  return { start, stop, debug: () => ({ me, others, inv, ctx, keys, hud, tapAt, held: () => held, waterPoint, turn: (y) => { camYaw = y; } }) };
+  return { start, stop, debug: () => ({ me, others, inv, ctx, keys, hud, tapAt, showCatch, held: () => held, waterPoint, turn: (y) => { camYaw = y; } }) };
 })();
