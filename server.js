@@ -7,7 +7,7 @@ const scrypt = promisify(crypto.scrypt);
 
 const PORT = process.env.PORT || 3000;
 // Только эти файлы отдаются браузеру
-const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js'];
+const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js', 'maker.js'];
 // убираем пробелы, кавычки и «ИМЯ=», если они попали в значение при копировании
 const env = (name) => (process.env[name] || '').trim()
   .replace(new RegExp('^' + name + '\\s*=\\s*'), '').replace(/^["']|["']$/g, '').trim();
@@ -77,11 +77,65 @@ function cleanColors(input, defaults) {
 }
 // что продаётся в магазине и за сколько морковок
 const SHOP = { glasses: 15, bear: 4 };
+/* ---------- Вещи, которые делают игроки ---------- */
+const MAKE_COST = 50, MAX_PRICE = 3000, GRID = 16, MAX_ITEMS = 300, MAX_PER_PLAYER = 20;
+let shopData = { items: {}, order: [] }; // order: сначала новые
+const customKind = (id) => (typeof id === 'string' ? shopData.items[id]?.kind : undefined);
+const pubItem = (i) => ({ id: i.id, kind: i.kind, name: i.name, price: i.price, owner: i.owner, base: i.base, len: i.len, place: i.place, grid: i.grid });
+const designsOf = (av) => {
+  const d = {};
+  for (const id of [av.shirt, av.pants, av.acc]) if (id && shopData.items[id]) d[id] = pubItem(shopData.items[id]);
+  return d;
+};
+// фильтр плохих слов в названиях: мат, оскорбления, порно и т.п.
+const LOOK = { a: 'а', b: 'в', c: 'с', e: 'е', h: 'н', k: 'к', m: 'м', o: 'о', p: 'р', t: 'т', x: 'х', y: 'у', '0': 'о', '3': 'з', '@': 'а' };
+const STRONG = ['хуй', 'хуе', 'хуя', 'хую', 'пизд', 'пезд', 'ебан', 'ебат', 'ебал', 'ебуч', 'ебну', 'ебло', 'ебла', 'еблы', 'ебыр', 'блят', 'бляд', 'блеат', 'мудак', 'мудил', 'мудозвон', 'пидор', 'пидар', 'пидр', 'педик', 'гандон', 'гондон', 'залуп', 'шлюх', 'шалав', 'проститут', 'порно', 'секс', 'пенис', 'вагин', 'влагалищ', 'клитор', 'сиськ', 'титьк', 'эротик', 'оргазм', 'минет', 'хентай', 'дрочи', 'дрочь', 'говно', 'говен', 'гавно', 'дебил', 'идиот', 'кретин', 'дурак', 'придур', 'ублюд', 'мразь', 'мразо', 'сволоч', 'скотин', 'гнида', 'падла', 'козел', 'козлина', 'чмошн', 'лузер', 'дегенерат', 'подонок', 'выродок', 'обмудок', 'гитлер', 'нацист', 'фашист', 'свастик', 'изнасил', 'сучк', 'сучар', 'лошар'];
+const WORDS = /^(лох|лоха|лоху|лохи|лохов|лохам|лохом|лошара|чмо|даун|дауны|дауна|дауном|урод|урода|уроды|уродец|уродина|уродов|тупой|тупая|тупое|тупые|тупого|тупому|тупым|тупых|тупица|тупицы|член|члены|члена|члену|членом|анал|анала|анале|анальный|анальная|сука|суки|суку|сучка|срака|сраный|жопа|жопу|жопе|жопой|голая|голые|голых|голый|трах|траха|трахать|трахаю|трахал|трахну|трахаться|еби|ебу|ебёт|ебет|ебись|нюдс|ню|дура|дуры|дурень|тварь|твари|тварей|отстой|нах|пох|хули|хер|хера|херу|хером|херня|залупа|соси|сосать|пошел|пошёл)$/;
+const LATIN = ['porn', 'sex', 'fuck', 'shit', 'bitch', 'dick', 'pussy', 'cock', 'nigg', 'cunt', 'whore', 'slut', 'rape', 'hentai', 'nude', 'nazi', 'hitler', 'asshole', 'xxx', 'idiot', 'stupid', 'loser'];
+function badText(text) {
+  const low = String(text).toLowerCase().replace(/ё/g, 'е');
+  if (/18\s*\+/.test(low)) return true;
+  const latin = low.replace(/[^a-z]/g, '');
+  if (LATIN.some((w) => latin.includes(w))) return true;
+  const ru = [...low].map((ch) => LOOK[ch] || ch).join('').replace(/[^а-я\s]/g, ' ').replace(/(.)\1+/g, '$1');
+  const strong = STRONG.map((w) => w.replace(/ё/g, 'е').replace(/(.)\1+/g, '$1'));
+  const joined = ru.replace(/\s+/g, '');
+  if (strong.some((w) => joined.includes(w))) return true;
+  return ru.split(/\s+/).filter(Boolean).some((w) => WORDS.test(w));
+}
+function cleanDesign(b) {
+  if (!['shirt', 'pants', 'acc'].includes(b?.kind)) return { error: 'Выбери, что делаем' };
+  const name = String(b.name ?? '').replace(/\s+/g, ' ').trim();
+  if (name.length < 2 || name.length > 24) return { error: 'Название: от 2 до 24 символов' };
+  if (!/^[A-Za-zА-Яа-яЁё0-9 .,!?+_-]+$/.test(name)) return { error: 'В названии только буквы, цифры и простые знаки' };
+  if (badText(name)) return { error: 'Так назвать нельзя: в названии запрещённые слова' };
+  const price = Number(b.price);
+  if (!Number.isInteger(price) || price < 0 || price > MAX_PRICE) return { error: 'Цена: от 0 до 3000 морковок' };
+  const place = b.kind === 'acc' ? b.place : 'head';
+  if (b.kind === 'acc' && !['glasses', 'hat'].includes(place)) return { error: 'Аксессуар: только очки или головной убор' };
+  const rows = b.kind !== 'acc' ? GRID : place === 'glasses' ? 6 : 8; // очки 16x6, головной убор 16x8, одежда 16x16
+  const grid = b.grid;
+  if (!Array.isArray(grid) || grid.length !== GRID * rows || !grid.every((c) => c === '' || isColor(c))) return { error: 'Рисунок не подходит' };
+  const filled = grid.filter(Boolean).length;
+  if (b.kind === 'acc' && filled < 4) return { error: 'Нарисуй аксессуар' };
+  return {
+    def: {
+      kind: b.kind, name, price, grid: grid.map((c) => c.toLowerCase()),
+      base: isColor(b.base) ? b.base.toLowerCase() : '#ffffff',
+      len: b.len === 'short' ? 'short' : 'long',
+      place
+    }
+  };
+}
+const wearItem = (id) => { const k = shopData.items[id]?.kind; return k === 'shirt' ? { shirt: id } : k === 'pants' ? { pants: id } : { acc: id }; };
+
 function cleanAvatar(a, owned = []) {
+  const custom = (id, kind) => typeof id === 'string' && owned.includes(id) && customKind(id) === kind;
   return {
     skin: cleanColors(a?.skin, DEFAULT_AVATAR.skin),
-    shirt: ['carrot', 'stripes'].includes(a?.shirt) || (a?.shirt === 'bear' && owned.includes('bear')) ? a.shirt : null,
-    pants: ['jeans', 'shorts'].includes(a?.pants) ? a.pants : null,
+    shirt: ['carrot', 'stripes'].includes(a?.shirt) || (a?.shirt === 'bear' && owned.includes('bear')) || custom(a?.shirt, 'shirt') ? a.shirt : null,
+    pants: ['jeans', 'shorts'].includes(a?.pants) || custom(a?.pants, 'pants') ? a.pants : null,
+    acc: custom(a?.acc, 'acc') ? a.acc : null,
     hat: a?.hat === true,
     glasses: a?.glasses === true && owned.includes('glasses'),
     colors: { ...cleanColors(a?.colors, DEFAULT_AVATAR.colors), bear: DEFAULT_AVATAR.colors.bear }
@@ -101,7 +155,7 @@ const hashPassword = async (password, salt) => (await scrypt(password, salt, 64)
 const userKey = (nick) => 'user:' + nick.toLowerCase();
 /* ---------- Рыбалка: рубли, улов и удочка ---------- */
 const FISH = {
-  karas: { name: 'Карась', price: 25 }, okun: { name: 'Окунь', price: 60 }, shchuka: { name: 'Щука', price: 120 },
+  karas: { name: 'Карась', price: 25 }, okun: { name: 'Окунь', price: 60 }, shchuka: { name: 'Щука', price: 120 }, yellow: { name: 'Жёлтая рыба', price: 230 },
   boot: { name: 'Ботинок', price: 0 }, pack: { name: 'Пакет', price: 3 }
 };
 const MAX_ROD = 15;
@@ -113,7 +167,7 @@ const fishView = (u) => {
 };
 // чем выше уровень удочки, тем чаще окунь и щука и реже мусор
 function rollFish(level) {
-  const w = { karas: 40, okun: 14 + 3 * level, shchuka: 2 + 2.2 * level, boot: Math.max(2, 16 - 2 * level), pack: Math.max(2, 12 - 1.5 * level) };
+  const w = { karas: 40, okun: 14 + 3 * level, shchuka: 2 + 2.2 * level, yellow: 0.8 + 1.2 * level, boot: Math.max(2, 16 - 2 * level), pack: Math.max(2, 12 - 1.5 * level) };
   let n = Math.random() * Object.values(w).reduce((a, b) => a + b, 0);
   for (const [name, weight] of Object.entries(w)) if ((n -= weight) < 0) return name;
   return 'karas';
@@ -121,11 +175,17 @@ function rollFish(level) {
 
 const publicUser = (u) => ({
   nick: u.nick, avatar: cleanAvatar(u.avatar, u.owned), settings: u.settings, carrots: u.carrots || 0, owned: u.owned || [],
+  ownedItems: Object.fromEntries((u.owned || []).filter((id) => shopData.items[id]).map((id) => [id, pubItem(shopData.items[id])])),
   fishing: fishView(u)
 });
 
 // изменения одного аккаунта идут по очереди, чтобы не затирать друг друга
 const locks = new Map();
+function withShop(change) {
+  const run = (locks.get('shop') || Promise.resolve()).then(change);
+  locks.set('shop', run.catch(() => {}));
+  return run;
+}
 function withUser(key, change) {
   const run = (locks.get(key) || Promise.resolve()).then(async () => {
     const user = await store.get(key);
@@ -166,7 +226,7 @@ function send(res, status, data) {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let body = '';
-    req.on('data', (c) => { body += c; if (body.length > 10_000) { reject(new Error('big')); req.destroy(); } });
+    req.on('data', (c) => { body += c; if (body.length > 30_000) { reject(new Error('big')); req.destroy(); } });
     req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
@@ -228,15 +288,42 @@ async function api(req, res, url) {
   }
   if (req.method === 'POST' && url === '/api/buy') {
     const { item } = await readBody(req);
-    if (!Object.hasOwn(SHOP, item)) return send(res, 400, { error: 'Такого товара нет' });
-    return withUser(key, async (u) => {
+    const made = typeof item === 'string' ? shopData.items[item] : null;
+    if (!Object.hasOwn(SHOP, item) && !made) return send(res, 400, { error: 'Такого товара нет' });
+    const price = made ? made.price : SHOP[item];
+    const credit = await withUser(key, async (u) => {
       if ((u.owned || []).includes(item)) return send(res, 409, { error: 'Уже куплено' });
-      if ((u.carrots || 0) < SHOP[item]) return send(res, 402, { error: 'Не хватает морковок' });
-      u.carrots -= SHOP[item];
+      if ((u.carrots || 0) < price) return send(res, 402, { error: 'Не хватает морковок' });
+      u.carrots -= price;
       u.owned = [...(u.owned || []), item];
-      u.avatar = cleanAvatar({ ...u.avatar, ...(item === 'bear' ? { shirt: 'bear' } : { [item]: true }) }, u.owned);
+      const wear = made ? wearItem(item) : item === 'bear' ? { shirt: 'bear' } : { [item]: true };
+      u.avatar = cleanAvatar({ ...u.avatar, ...wear }, u.owned);
       await store.save(key, u);
       send(res, 200, { user: publicUser(u) });
+      return made && price > 0 ? { to: made.ownerKey, price } : null;
+    });
+    // автору вещи достаются морковки покупателя
+    if (credit) await withUser(credit.to, async (c) => { c.carrots = (c.carrots || 0) + credit.price; await store.save(credit.to, c); });
+    return;
+  }
+  if (req.method === 'GET' && url === '/api/shop')
+    return send(res, 200, { items: shopData.order.map((id) => pubItem(shopData.items[id])) });
+  if (req.method === 'POST' && url === '/api/create') {
+    const { def, error } = cleanDesign(await readBody(req));
+    if (error) return send(res, 400, { error });
+    return withUser(key, async (u) => {
+      if ((u.carrots || 0) < MAKE_COST) return send(res, 402, { error: `Нужно ${MAKE_COST} морковок` });
+      if (shopData.order.length >= MAX_ITEMS) return send(res, 409, { error: 'В магазине больше нет места' });
+      if (Object.values(shopData.items).filter((i) => i.ownerKey === key).length >= MAX_PER_PLAYER)
+        return send(res, 409, { error: `Можно сделать не больше ${MAX_PER_PLAYER} вещей` });
+      const id = 'c_' + crypto.randomBytes(5).toString('hex');
+      const item = { id, ...def, owner: u.nick, ownerKey: key, at: Date.now() };
+      await withShop(async () => { shopData.items[id] = item; shopData.order.unshift(id); await store.save('shop', shopData); });
+      u.carrots -= MAKE_COST;
+      u.owned = [...(u.owned || []), id];
+      u.avatar = cleanAvatar({ ...u.avatar, ...wearItem(id) }, u.owned);
+      await store.save(key, u);
+      send(res, 200, { user: publicUser(u), item: pubItem(item) });
     });
   }
   if (req.method === 'POST' && url === '/api/logout') {
@@ -399,7 +486,7 @@ async function onMessage(socket, m) {
   for (const [other, o] of players) if (o.key === key) drop(other, 4001);
   const room = m.room === 'fish' ? 'fish' : 'obby';
   const me = { id: nextId++, key, room, nick: user.nick, avatar: cleanAvatar(user.avatar, user.owned), state: cleanState(m.state) };
-  const view = (o) => ({ id: o.id, nick: o.nick, avatar: o.avatar, state: o.state });
+  const view = (o) => ({ id: o.id, nick: o.nick, avatar: { ...o.avatar, designs: designsOf(o.avatar) }, state: o.state });
   sendWs(socket, { type: 'welcome', id: me.id, now: Date.now(), fishing: fishView(user),
     players: [...players.values()].filter((o) => o.room === room).map(view) });
   broadcast({ type: 'join', player: view(me) }, null, room);
@@ -451,8 +538,10 @@ setInterval(() => {
   }
 }, 66).unref();
 
-server.listen(PORT, () => {
-  console.log(`Морковьблокс запущен на порту ${PORT}, хранилище: ${store.name}`);
-  if (process.env.RENDER && store.name === 'file')
-    console.warn('ВНИМАНИЕ: Upstash не подключён, аккаунты пропадут после перезапуска!');
+store.get('shop').then((d) => { if (d?.items) shopData = d; }).catch((e) => console.warn('Магазин не загрузился:', e.message)).then(() => {
+  server.listen(PORT, () => {
+    console.log(`Морковьблокс запущен на порту ${PORT}, хранилище: ${store.name}`);
+    if (process.env.RENDER && store.name === 'file')
+      console.warn('ВНИМАНИЕ: Upstash не подключён, аккаунты пропадут после перезапуска!');
+  });
 });

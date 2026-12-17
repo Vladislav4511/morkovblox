@@ -74,13 +74,20 @@ const Obby = (() => {
       me[axis] += delta;
       for (const b of Level.solids) if (hit(b)) me[axis] = b.pos[i] - Math.sign(delta) * (b.size[i]/2 + HALF);
     }
+    const prevY = me.y;
     me.y += me.vy * dt;
     me.ground = false;
     for (const b of Level.solids) {
       if (!hit(b)) continue;
-      if (me.vy <= 0) { me.y = b.pos[1] + b.size[1]/2; me.ground = true; }
-      else me.y = b.pos[1] - b.size[1]/2 - HEIGHT;
-      me.vy = 0;
+      const top = b.pos[1] + b.size[1]/2, bottom = b.pos[1] - b.size[1]/2;
+      if (me.vy <= 0 && prevY >= top - 0.35) { me.y = top; me.ground = true; me.vy = 0; }       // встал на верх блока
+      else if (me.vy > 0 && prevY + HEIGHT <= bottom + 0.35) { me.y = bottom - HEIGHT; me.vy = 0; } // стукнулся головой
+      else {
+        // зацепил блок сбоку (например, при прыжке из воды): выталкиваем в сторону, а не под блок
+        const px = b.size[0]/2 + HALF - Math.abs(me.x - b.pos[0]), pz = b.size[2]/2 + HALF - Math.abs(me.z - b.pos[2]);
+        if (px < pz) me.x = b.pos[0] + (me.x >= b.pos[0] ? 1 : -1) * (b.size[0]/2 + HALF + 0.001);
+        else me.z = b.pos[2] + (me.z >= b.pos[2] ? 1 : -1) * (b.size[2]/2 + HALF + 0.001);
+      }
     }
 
     // горка
@@ -229,7 +236,7 @@ const Obby = (() => {
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => { keys.clear(); jumpHeld = false; });
 
-  const stick = $('#stick'), knob = $('#knob');
+  const stick = $('#stick'), knob = $('#knob'), jumpBtn = $('#jump');
   function moveStick(e) {
     const rect = stick.getBoundingClientRect(), R = rect.width / 2;
     let x = (e.clientX - rect.left - R) / (R * 0.7), y = (e.clientY - rect.top - R) / (R * 0.7);
@@ -239,23 +246,39 @@ const Obby = (() => {
     knob.style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`;
   }
   function dropStick() { joy.id = null; joy.x = joy.y = 0; knob.style.transform = ''; }
-  stick.onpointerdown = (e) => { joy.id = e.pointerId; stick.setPointerCapture(e.pointerId); moveStick(e); };
-  stick.onpointermove = (e) => { if (e.pointerId === joy.id) moveStick(e); };
-  stick.onpointerup = stick.onpointercancel = dropStick;
-
-  const jumpBtn = $('#jump');
-  jumpBtn.onpointerdown = (e) => { jumpBtn.setPointerCapture(e.pointerId); jumpHeld = true; };
-  jumpBtn.onpointerup = jumpBtn.onpointercancel = () => jumpHeld = false;
-
-  canvas.onpointerdown = (e) => { look = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); };
-  canvas.onpointermove = (e) => {
-    if (!look || e.pointerId !== look.id || !active) return;
-    const k = 0.006 * opts.settings.sensitivity;
-    camYaw -= (e.clientX - look.x) * k;
-    camPitch = Math.min(1.35, Math.max(-1.35, camPitch + (e.clientY - look.y) * k));
-    look.x = e.clientX; look.y = e.clientY;
+  // каждый палец отслеживается сам по себе: можно одновременно идти, крутить камеру и прыгать
+  const pts = new Map();
+  function releaseAll() { pts.clear(); dropStick(); jumpHeld = false; look = null; }
+  root.addEventListener('pointerdown', (e) => {
+    if (!active) return;
+    const kind = e.target.closest('#stick') ? 'stick' : e.target.closest('#jump') ? 'jump'
+      : e.target.closest('button, .card, input, label, a') ? null : 'look';
+    if (!kind) return;
+    pts.set(e.pointerId, { kind, x: e.clientX, y: e.clientY });
+    if (kind === 'stick') { joy.id = e.pointerId; moveStick(e); }
+    else if (kind === 'jump') jumpHeld = true;
+  });
+  addEventListener('pointermove', (e) => {
+    const p = pts.get(e.pointerId);
+    if (!p || !active) return;
+    if (p.kind === 'stick') moveStick(e);
+    else if (p.kind === 'look') {
+      const k = 0.006 * opts.settings.sensitivity;
+      camYaw -= (e.clientX - p.x) * k;
+      camPitch = Math.min(1.35, Math.max(-1.35, camPitch + (e.clientY - p.y) * k));
+      p.x = e.clientX; p.y = e.clientY;
+    }
+  });
+  const release = (e) => {
+    const p = pts.get(e.pointerId);
+    if (!p) return;
+    pts.delete(e.pointerId);
+    if (p.kind === 'stick') dropStick();
+    else if (p.kind === 'jump') jumpHeld = [...pts.values()].some((q) => q.kind === 'jump');
   };
-  canvas.onpointerup = canvas.onpointercancel = () => look = null;
+  addEventListener('pointerup', release);
+  addEventListener('pointercancel', release);
+  addEventListener('blur', releaseAll);
   root.oncontextmenu = (e) => e.preventDefault();
 
   /* ---------- Полный экран, загрузка, выход ---------- */

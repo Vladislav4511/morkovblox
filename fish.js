@@ -4,9 +4,10 @@ const Fishing = (() => {
   const root = $('#fishing'), canvas = $('#fworld'), tags = $('#ftags'), loader = $('#floader');
   const SCALE = 0.34, HALF = 0.4, SPEED = 5.2, LOADING = 3000, NAME_DISTANCE = 9, CAST = 5;
   const NPC = { x: 0, z: -2.3 };
-  const NAMES = { karas: 'Карась', okun: 'Окунь', shchuka: 'Щука', boot: 'Ботинок', pack: 'Пакет' };
-  const ICONS = { karas: '🐟', okun: '🐠', shchuka: '🦈', boot: '👢', pack: '🛍️' };
-  const PRICES = { karas: 25, okun: 60, shchuka: 120, boot: 0, pack: 3 };
+  const NAMES = { karas: 'Карась', okun: 'Окунь', shchuka: 'Щука', yellow: 'Жёлтая рыба', boot: 'Ботинок', pack: 'Пакет' };
+  const RARE = { yellow: true }; // остальное — обычной редкости
+  const ICONS = { karas: '🐟', okun: '🐡', shchuka: '🦈', yellow: '🐠', boot: '👢', pack: '🛍️' };
+  const PRICES = { karas: 25, okun: 60, shchuka: 120, yellow: 230, boot: 0, pack: 3 };
 
   /* ---------- Мир ---------- */
   const world = [];
@@ -18,6 +19,14 @@ const Fishing = (() => {
   add(0, -0.2, 28, 4.4, 0.4, 64, '#b98b5a');         // длинный мост, верх на 0
   for (let z = -3.5; z < 59.5; z += 1.5) add(0, 0.01, z, 4.4, 0.04, 0.08, '#8a5a30');
   for (let z = -3; z < 59.5; z += 4) for (const s of [-2, 2]) add(s, -0.85, z, 0.25, 1.6, 0.25, '#7a5a38');
+
+  // перила: с моста не упасть в воду
+  for (const sx of [-1, 1]) {
+    add(sx * 2.15, 0.95, 28, 0.1, 0.1, 64, '#7a5a38'); add(sx * 2.15, 0.5, 28, 0.08, 0.08, 64, '#7a5a38');
+    for (let z = -3; z <= 60; z += 4) add(sx * 2.15, 0.55, z, 0.16, 1.1, 0.16, '#5e432a');
+  }
+  add(0, 0.95, 60.1, 4.4, 0.1, 0.1, '#7a5a38'); add(0, 0.5, 60.1, 4.4, 0.08, 0.08, '#7a5a38');
+  for (const x of [-2.15, 0, 2.15]) add(x, 0.55, 60.1, 0.16, 1.1, 0.16, '#5e432a');
 
   // ларёк рыбака в конце моста
   add(0, 1.5, -4.2, 4.8, 3, 0.4, '#c9894a');
@@ -52,8 +61,8 @@ const Fishing = (() => {
   const rodFor = (l) => {
     l = Math.max(1, Math.min(15, l || 1));
     if (!rodCache.has(l)) rodCache.set(l, [
-      { pos: [1.52, 2.1, 1.9], size: [0.12, 0.12, 3.8], color: tier(l), limb: 'ra', side: 1, pivot: [1.3, 3.7] },
-      { pos: [1.52, 2.1, 0.5], size: [0.17, 0.17, 0.7], color: '#2b2118', limb: 'ra', side: 1, pivot: [1.3, 3.7] }
+      { pos: [1.52, 2.1, 1.9], size: [0.2, 0.2, 3.8], color: tier(l), limb: 'ra', side: 1, pivot: [1.3, 3.7] },
+      { pos: [1.52, 2.1, 0.5], size: [0.28, 0.28, 0.7], color: '#2b2118', limb: 'ra', side: 1, pivot: [1.3, 3.7] }
     ]);
     return rodCache.get(l);
   };
@@ -63,7 +72,7 @@ const Fishing = (() => {
   let ws = null, sendTimer, retryTimer, loadTimer, noteTimer, catchTimer, opts;
   let inv = { rub: 0, bag: {}, rod: 1, price: 50 };
   const others = new Map(), keys = new Set(), joy = { id: null, x: 0, y: 0 };
-  let look = null;
+  let look = null, jumpHeld = false;
   const npcTag = document.createElement('span');
   npcTag.textContent = 'Рыбак'; tags.append(npcTag);
 
@@ -84,7 +93,10 @@ const Fishing = (() => {
   }
   function showCatch(item) {
     const el = $('#fcatch');
-    el.textContent = `${ICONS[item]} ${NAMES[item]}  ${PRICES[item] ? '+' + PRICES[item] + ' ₽ в цене' : 'мусор'}`;
+    el.innerHTML = '<b></b><small></small>';
+    el.children[0].textContent = `${ICONS[item]} ${NAMES[item]}`;
+    el.children[1].textContent = RARE[item] ? 'Редкая' : (item === 'boot' || item === 'pack') ? 'Мусор' : 'Обычная';
+    el.classList.toggle('rare', !!RARE[item]);
     el.hidden = false;
     clearTimeout(catchTimer);
     catchTimer = setTimeout(() => el.hidden = true, 2400);
@@ -167,7 +179,7 @@ const Fishing = (() => {
 
   function draw(dt) {
     const t = performance.now() / 1000;
-    const eye = [me.x, 1.6, me.z], cosP = Math.cos(camPitch);
+    const eye = [me.x, me.y + 1.6, me.z], cosP = Math.cos(camPitch);
     const aim = [eye[0] + Math.sin(camYaw) * cosP, eye[1] - Math.sin(camPitch), eye[2] + Math.cos(camYaw) * cosP];
     const aspect = canvas.clientWidth / canvas.clientHeight;
     const project = r.begin(eye, aim, Math.min(1.25, Math.max(0.75, aspect * 1.6)), 0.1);
@@ -190,14 +202,14 @@ const Fishing = (() => {
     for (const p of others.values()) {
       const to = p.to;
       if (Math.hypot(to.x - p.x, to.z - p.z) > 8) { p.x = to.x; p.z = to.z; }
-      p.x += (to.x - p.x) * k; p.z += (to.z - p.z) * k;
+      p.x += (to.x - p.x) * k; p.z += (to.z - p.z) * k; p.y = (p.y ?? 0) + ((to.y || 0) - (p.y ?? 0)) * k;
       p.yaw += Math.atan2(Math.sin(to.yaw - p.yaw), Math.cos(to.yaw - p.yaw)) * k;
       animate(p.pose, dt, to);
       if (to.rod > 0) p.pose.ra = -0.9;
       if (to.rod === 2) bobber(to.cx, to.cz, to.bite, t);
       if (Math.hypot(p.x - me.x, p.z - me.z) < 0.8) { p.tag.hidden = true; continue; }
-      r.avatar(p.boxes, p.x, 0, p.z, p.yaw, SCALE, p.pose);
-      if (to.rod > 0) r.avatar(rodFor(to.lv), p.x, 0, p.z, p.yaw, SCALE, p.pose);
+      r.avatar(p.boxes, p.x, p.y, p.z, p.yaw, SCALE, p.pose);
+      if (to.rod > 0) r.avatar(rodFor(to.lv), p.x, p.y, p.z, p.yaw, SCALE, p.pose);
       tagFor(p.tag, p.x, 2.35, p.z, project, dist(p) < NAME_DISTANCE);
     }
   }
@@ -215,6 +227,10 @@ const Fishing = (() => {
     const vx = (-c * ix - s * iy) * SPEED, vz = (s * ix - c * iy) * SPEED;
     me.moving = len > 0.1;
     me.yaw = camYaw;
+    // прыжок
+    if (me.ground && !panelOpen && (jumpHeld || keys.has('Space'))) { me.vy = 7.5; me.ground = false; }
+    me.vy -= 22 * dt; me.y += me.vy * dt;
+    if (me.y <= 0) { me.y = 0; me.vy = 0; me.ground = true; }
     // с удочкой в воде не побегаешь: поплавок остался бы далеко
     if (me.rod === 2 && me.moving) { me.moving = false; return updateContext(); }
     if (walkable(me.x + vx * dt, me.z)) me.x += vx * dt;
@@ -231,8 +247,8 @@ const Fishing = (() => {
   }
 
   /* ---------- Мультиплеер ---------- */
-  const state = () => ({ x: +me.x.toFixed(2), y: 0, z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(2), vy: 0, moving: me.moving,
-    ground: true, lv: inv.rod, rod: me.rod, bite: me.bite, cx: +me.cx.toFixed(1), cz: +me.cz.toFixed(1) });
+  const state = () => ({ x: +me.x.toFixed(2), y: +me.y.toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(2), vy: +me.vy.toFixed(2), moving: me.moving,
+    ground: me.ground, lv: inv.rod, rod: me.rod, bite: me.bite, cx: +me.cx.toFixed(1), cz: +me.cz.toFixed(1) });
 
   function removePlayer(id) { others.get(id)?.tag.remove(); others.delete(id); }
   function addPlayer(p) {
@@ -257,7 +273,7 @@ const Fishing = (() => {
       else if (m.type === 'caught') { me.rod = 1; me.bite = false; $('#fnote').textContent = ''; inv = m.fishing; hud(); showCatch(m.item); }
       else if (m.type === 'inv') {
         inv = m.fishing; hud();
-        renderPanel(m.error || (m.sold ? `Продано на ${m.sold} ₽` : ''));
+        renderPanel(m.sold ? `Продано на ${m.sold} ₽` : '');
       }
     };
     ws.onclose = (e) => {
@@ -275,12 +291,13 @@ const Fishing = (() => {
     if (MOVE_KEYS.test(e.code) || ['Space', 'Enter', 'NumpadEnter', 'KeyE'].includes(e.code)) e.preventDefault();
     if (!active) return;
     if (MOVE_KEYS.test(e.code)) keys.add(e.code);
-    else if (!e.repeat && ['Space', 'Enter', 'NumpadEnter', 'KeyE'].includes(e.code)) doAction();
+    else if (e.code === 'Space') keys.add('Space');
+    else if (!e.repeat && ['Enter', 'NumpadEnter', 'KeyE'].includes(e.code)) doAction();
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
 
-  const stick = $('#fstick'), knob = $('#fknob');
+  const stick = $('#fstick'), knob = $('#fknob'), jumpBtn = $('#fjump');
   function moveStick(e) {
     const rect = stick.getBoundingClientRect(), R = rect.width / 2;
     let x = (e.clientX - rect.left - R) / (R * 0.7), y = (e.clientY - rect.top - R) / (R * 0.7);
@@ -290,20 +307,40 @@ const Fishing = (() => {
     knob.style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`;
   }
   function dropStick() { joy.id = null; joy.x = joy.y = 0; knob.style.transform = ''; }
-  stick.onpointerdown = (e) => { joy.id = e.pointerId; stick.setPointerCapture(e.pointerId); moveStick(e); };
-  stick.onpointermove = (e) => { if (e.pointerId === joy.id) moveStick(e); };
-  stick.onpointerup = stick.onpointercancel = dropStick;
-  $('#fact').onclick = () => doAction();
-
-  canvas.onpointerdown = (e) => { look = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); };
-  canvas.onpointermove = (e) => {
-    if (!look || e.pointerId !== look.id || !active) return;
-    const k = 0.006 * opts.settings.sensitivity;
-    camYaw -= (e.clientX - look.x) * k;
-    camPitch = Math.min(1.2, Math.max(-1.2, camPitch + (e.clientY - look.y) * k));
-    look.x = e.clientX; look.y = e.clientY;
+  // каждый палец отслеживается сам по себе: можно одновременно идти, крутить камеру и прыгать
+  const pts = new Map();
+  function releaseAll() { pts.clear(); dropStick(); jumpHeld = false; look = null; }
+  root.addEventListener('pointerdown', (e) => {
+    if (!active) return;
+    const kind = e.target.closest('#fstick') ? 'stick' : e.target.closest('#fjump') ? 'jump'
+      : e.target.closest('button, .card, input, label, a') ? null : 'look';
+    if (!kind) return;
+    pts.set(e.pointerId, { kind, x: e.clientX, y: e.clientY });
+    if (kind === 'stick') { joy.id = e.pointerId; moveStick(e); }
+    else if (kind === 'jump') jumpHeld = true;
+  });
+  addEventListener('pointermove', (e) => {
+    const p = pts.get(e.pointerId);
+    if (!p || !active) return;
+    if (p.kind === 'stick') moveStick(e);
+    else if (p.kind === 'look') {
+      const k = 0.006 * opts.settings.sensitivity;
+      camYaw -= (e.clientX - p.x) * k;
+      camPitch = Math.min(1.2, Math.max(-1.2, camPitch + (e.clientY - p.y) * k));
+      p.x = e.clientX; p.y = e.clientY;
+    }
+  });
+  const release = (e) => {
+    const p = pts.get(e.pointerId);
+    if (!p) return;
+    pts.delete(e.pointerId);
+    if (p.kind === 'stick') dropStick();
+    else if (p.kind === 'jump') jumpHeld = [...pts.values()].some((q) => q.kind === 'jump');
   };
-  canvas.onpointerup = canvas.onpointercancel = () => look = null;
+  addEventListener('pointerup', release);
+  addEventListener('pointercancel', release);
+  addEventListener('blur', releaseAll);
+  $('#fact').onclick = () => doAction();
   root.oncontextmenu = (e) => e.preventDefault();
 
   /* ---------- Полный экран, горизонтальный вид, загрузка, выход ---------- */

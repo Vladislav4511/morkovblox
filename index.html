@@ -109,11 +109,47 @@
 <section id="shop" class="sheet" hidden>
   <div class="card">
     <button type="button" class="close" data-close="shop" aria-label="Закрыть">✕</button>
+    <button type="button" class="close pencil" id="openMaker" aria-label="Сделать свою вещь">✏️</button>
     <h2>🛒 Магазин</h2>
     <p>У тебя: 🥕 <b id="shopCarrots">0</b></p>
     <canvas id="shopView" aria-label="Примерка"></canvas>
     <p class="note">Нажми на вещь, чтобы примерить</p>
     <div id="shopItems"></div>
+  </div>
+</section>
+
+<section id="maker" class="sheet" hidden>
+  <div class="card">
+    <button type="button" class="close" data-close="maker" aria-label="Закрыть">✕</button>
+    <h2>✏️ Своя вещь</h2>
+    <div id="mkKinds" class="tabs">
+      <button type="button" data-kind="shirt" class="on">👕 Футболка</button>
+      <button type="button" data-kind="pants">👖 Штаны</button>
+      <button type="button" data-kind="acc">🎩 Аксессуар</button>
+    </div>
+    <canvas id="mkView" aria-label="Примерка"></canvas>
+    <div id="mkOpts">
+      <label id="mkBaseRow">🎨 Цвет вещи <input type="color" id="mkBase" value="#ffffff"></label>
+      <label id="mkLenRow" hidden>Длина
+        <select id="mkLen"><option value="long">Штаны</option><option value="short">Шорты</option></select></label>
+      <label id="mkPlaceRow" hidden>Что делаем
+        <select id="mkPlace"><option value="hat">Головной убор (кепка, ушанка, бандана)</option><option value="glasses">Очки</option></select></label>
+    </div>
+    <p class="note" id="mkHelp">Выбери цвет вещи и рисуй по клеточкам или загрузи фото: оно превратится в узор, который можно дорисовать. Лицо делать нельзя, только очки и головные уборы.</p>
+    <canvas id="mkPx" width="320" height="320" aria-label="Рисунок"></canvas>
+    <div class="mkTools">
+      <input type="color" id="mkColor" value="#e8505b" aria-label="Цвет кисти">
+      <button type="button" data-tool="draw" class="on">✏️ Рисовать</button>
+      <button type="button" data-tool="erase">🧽 Ластик</button>
+      <button type="button" id="mkFill">🪣 Залить</button>
+      <button type="button" id="mkClear">🗑 Очистить</button>
+      <button type="button" id="mkPhotoBtn">📷 Фото</button>
+      <input type="file" id="mkPhoto" accept="image/*" hidden>
+    </div>
+    <label class="mkField">Название <input id="mkName" maxlength="24" placeholder="Например, Огненная футболка" autocomplete="off"></label>
+    <label class="mkField">Цена в магазине (🥕 от 0 до 3000) <input id="mkPrice" type="number" inputmode="numeric" min="0" max="3000" step="1" value="0"></label>
+    <button type="button" class="big" id="mkPublish">Опубликовать за 50 🥕</button>
+    <p class="note">Публикация стоит 50 🥕. Вещь появится в магазине у всех игроков, а когда её купят, морковки получишь ты.</p>
   </div>
 </section>
 
@@ -174,10 +210,10 @@
     <button type="button" class="big" id="fsell">Продать всё</button>
     <p>Удочка: уровень <b id="frod">1</b></p>
     <button type="button" id="fupgrade"></button>
-    <p class="note">Чем выше уровень, тем реже мусор, чаще окунь и щука, и рыба клюёт быстрее. Каждая прокачка вдвое дороже.</p>
     <p id="fmsg" class="note"></p>
   </div>
   <div id="fstick" aria-label="Джойстик"><i id="fknob"></i></div>
+  <button type="button" id="fjump" aria-label="Прыжок">⤒</button>
   <button type="button" id="fact" hidden></button>
   <div id="frotate"><span>📱↻</span><p>Поверни телефон горизонтально</p></div>
   <div id="floader" hidden>
@@ -193,6 +229,7 @@
 <script src="/level.js"></script>
 <script src="/game.js"></script>
 <script src="/fish.js"></script>
+<script src="/maker.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

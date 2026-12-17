@@ -84,7 +84,7 @@ function openPage(name) {
   showOnline();
   if (name === 'catalog') {
     view ||= createAvatarView($('#view'));
-    if (view) view.set(user.avatar);
+    if (view) view.set(av());
     else toast('Этот браузер не поддерживает 3D (WebGL)');
   }
 }
@@ -129,16 +129,26 @@ function colorInput(value, label, onInput) {
   return i;
 }
 function changed() {
-  view?.set(user.avatar);
+  view?.set(av());
   save({ avatar: user.avatar });
 }
+// аватар вместе с рисунками надетых вещей, сделанных игроками
+function av(extra = {}, extraDesigns = {}) {
+  const a = { ...user.avatar, ...extra };
+  const designs = { ...extraDesigns };
+  for (const id of [a.shirt, a.pants, a.acc]) if (id && user.ownedItems?.[id]) designs[id] ??= user.ownedItems[id];
+  return { ...a, designs };
+}
+const MADE_ICON = { shirt: '👕', pants: '👖', acc: '🎩' };
+const catalogItems = () => [...ITEMS, ...Object.values(user.ownedItems || {}).map((d) => ({
+  slot: d.kind, id: d.id, name: `${MADE_ICON[d.kind]} ${d.name}`, shop: true, custom: true }))];
 const toggle = (slot) => slot === 'hat' || slot === 'glasses';
 const worn = (it) => toggle(it.slot) ? user.avatar[it.slot] : user.avatar[it.slot] === it.id;
 
 function renderCatalog() {
   const a = user.avatar;
   $('#saved').textContent = '';
-  $('#items').replaceChildren(...ITEMS.filter((it) => !it.shop || user.owned.includes(it.id)).map((it) => {
+  $('#items').replaceChildren(...catalogItems().filter((it) => !it.shop || user.owned.includes(it.id)).map((it) => {
     const row = document.createElement('div'); row.className = 'row';
     const btn = document.createElement('button');
     btn.type = 'button'; btn.textContent = it.name; btn.dataset.item = it.id;
@@ -150,6 +160,7 @@ function renderCatalog() {
       renderCatalog(); changed();
     };
     if (it.id === 'bear') { a.colors.bear = '#161616'; row.append(btn); return row; } // мишку перекрасить нельзя
+    if (it.custom) { row.append(btn); return row; } // вещи игроков не перекрашиваются
     const picker = colorInput(a.colors[it.id], 'Цвет: ' + it.name, (v) => a.colors[it.id] = v);
     picker.dataset.color = it.id;
     row.append(btn, picker);
@@ -177,37 +188,48 @@ canvas.onpointerup = canvas.onpointercancel = () => lastX = null;
 
 /* ---------- Морковки и магазин ---------- */
 const SHOP_ITEMS = [
-  { id: 'glasses', name: '😎 Крутые читерские очки', price: 15, preview: { glasses: true }, bought: '😎' },
-  { id: 'bear', name: '🐻 Чёрная футболка с мишкой', price: 4, preview: { shirt: 'bear' }, bought: '🐻' }
+  { id: 'glasses', name: '😎 Крутые читерские очки', price: 15, preview: { glasses: true }, bought: '😎', by: 'Морковьблокс' },
+  { id: 'bear', name: '🐻 Чёрная футболка с мишкой', price: 4, preview: { shirt: 'bear' }, bought: '🐻', by: 'Морковьблокс' }
 ];
 function showCarrots(n) {
   user.carrots = n;
   $('#carrots').textContent = $('#shopCarrots').textContent = n;
 }
-const preview = (item) => shopView?.set({ ...user.avatar, ...item.preview });
+const MADE_SLOT = { shirt: 'shirt', pants: 'pants', acc: 'acc' };
+let community = [];
+const asShopItem = (d) => ({
+  id: d.id, name: `${MADE_ICON[d.kind]} ${d.name}`, price: d.price, bought: MADE_ICON[d.kind], by: d.owner,
+  preview: { [MADE_SLOT[d.kind]]: d.id }, designs: { [d.id]: d }
+});
+const preview = (item) => shopView?.set(av(item.preview, item.designs));
 function showShop() {
   showCarrots(user.carrots);
-  $('#shopItems').replaceChildren(...SHOP_ITEMS.map((item) => {
+  const all = [...SHOP_ITEMS, ...community.map(asShopItem)];
+  $('#shopItems').replaceChildren(...all.map((item) => {
     const row = document.createElement('div'); row.className = 'row';
     const name = document.createElement('button');
     name.type = 'button'; name.textContent = item.name; name.onclick = () => preview(item);
+    if (item.by) { const by = document.createElement('small'); by.textContent = ` от ${item.by}`; name.append(by); }
     const owned = user.owned.includes(item.id);
     const buy = document.createElement('button');
     buy.type = 'button'; buy.className = 'big'; buy.dataset.buy = item.id;
-    buy.textContent = owned ? 'Куплено ✓' : `${item.price} 🥕`;
+    buy.textContent = owned ? 'Куплено ✓' : item.price === 0 ? 'Бесплатно' : `${item.price} 🥕`;
     buy.disabled = owned;
     buy.onclick = () => buyItem(item);
     row.append(name, buy);
     return row;
   }));
 }
+async function loadCommunity() {
+  try { community = (await api('/api/shop')).items; showShop(); } catch { /* магазин игроков не загрузился */ }
+}
 async function buyItem(item) {
   if (user.carrots < item.price) return toast(`Не хватает морковок: нужно ещё ${item.price - user.carrots}. Проходи Обби!`);
   try {
     await flush();
     const res = await api('/api/buy', { item: item.id });
-    user.owned = res.user.owned; user.carrots = res.user.carrots; user.avatar = res.user.avatar;
-    renderCatalog(); view?.set(user.avatar);
+    user.owned = res.user.owned; user.carrots = res.user.carrots; user.avatar = res.user.avatar; user.ownedItems = res.user.ownedItems;
+    renderCatalog(); view?.set(av());
     toast(`Куплено и надето! ${item.bought}`);
   } catch (e) { toast(e.message); }
   showShop(); preview(item);
@@ -217,7 +239,14 @@ $('#openShop').onclick = () => {
   showShop();
   shopView ||= createAvatarView($('#shopView'));
   preview(SHOP_ITEMS[0]);
+  loadCommunity();
 };
+$('#openMaker').onclick = () => Maker.open((res) => {
+  user.owned = res.user.owned; user.carrots = res.user.carrots; user.avatar = res.user.avatar; user.ownedItems = res.user.ownedItems;
+  showCarrots(user.carrots); renderCatalog(); view?.set(av());
+  toast('Опубликовано! Вещь уже в магазине и надета на тебя ✨');
+  showShop(); preview(SHOP_ITEMS[0]); loadCommunity();
+});
 $$('[data-close]').forEach((b) => b.onclick = () => $('#' + b.dataset.close).hidden = true);
 
 /* ---------- Игры ---------- */
@@ -239,7 +268,7 @@ $('#playObby').onclick = () => {
   flush(); // чтобы другие увидели свежий скин
   $('#gamepage').hidden = true;
   Obby.start({
-    token, avatar: user.avatar, settings: user.settings, notify: toast,
+    token, avatar: av(), settings: user.settings, notify: toast,
     onCarrots: showCarrots,
     onStop: () => setTimeout(showOnline, 500),
     onSettings() {
@@ -255,7 +284,7 @@ $('#playFish').onclick = () => {
   flush();
   $('#fishpage').hidden = true;
   Fishing.start({
-    token, avatar: user.avatar, settings: user.settings, notify: toast,
+    token, avatar: av(), settings: user.settings, notify: toast,
     onStop: () => setTimeout(showOnline, 500),
     onSettings() {
       $('#sens').value = user.settings.sensitivity;

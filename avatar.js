@@ -120,27 +120,59 @@ function buildAvatar(a) {
   box(0, 3, 0, 2, 2, 1, skin.torso);
   box(0, 4.68, 0, 1.3, 1.3, 1.3, skin.head, head);
   let from = out.length;
+  // обычное лицо: два овальных глаза, ровные брови и спокойная улыбка (без щёчек)
+  const ink = '#171212';
   for (const s of [-1, 1]) {
-    box(s*0.27, 4.82, 0.66, 0.18, 0.28, 0.04, '#241a14');
-    box(s*0.31, 4.9, 0.685, 0.06, 0.08, 0.02, '#ffffff');
-    box(s*0.45, 4.56, 0.66, 0.16, 0.09, 0.03, '#ee8a7a');
-    box(s*0.21, 4.45, 0.66, 0.08, 0.08, 0.04, '#241a14');
+    box(s*0.22, 4.86, 0.66, 0.14, 0.24, 0.04, ink);
+    box(s*0.22, 4.86, 0.66, 0.1, 0.3, 0.04, ink);
+    box(s*0.22, 5.12, 0.66, 0.2, 0.04, 0.04, ink);
   }
-  box(0, 4.39, 0.66, 0.36, 0.08, 0.04, '#241a14');
+  box(0, 4.27, 0.66, 0.2, 0.045, 0.04, ink);
+  for (const s of [-1, 1]) {
+    box(s*0.2, 4.3, 0.66, 0.12, 0.045, 0.04, ink);
+    box(s*0.3, 4.35, 0.66, 0.1, 0.045, 0.04, ink);
+    box(s*0.37, 4.4, 0.66, 0.05, 0.05, 0.04, ink);
+  }
   for (const part of out.slice(from)) part.head = true;
 
-  if (a.pants) {
-    const c = colors[a.pants], long = a.pants === 'jeans';
+  // рисунок из клеток 16x16 на плоскости (cx,cy,cz) размером w x h; одинаковые клетки в ряду склеиваются в один брусок
+  const designs = a.designs || {};
+  function pix(d, cx, cy, cz, w, h, depth, extra, mirror, c0 = 0, c1 = 16) {
+    const N = 16, R = d.grid.length / N, cw = w / N, ch = h / R;
+    for (let r = 0; r < R; r++) {
+      let c = c0;
+      while (c < c1) {
+        const col = d.grid[r * N + c];
+        if (!col) { c++; continue; }
+        let e = c;
+        while (e + 1 < c1 && d.grid[r * N + e + 1] === col) e++;
+        const mid = (c + e + 1) / 2;
+        box(mirror ? cx + w / 2 - mid * cw : cx - w / 2 + mid * cw, cy + h / 2 - (r + 0.5) * ch, cz, (e - c + 1) * cw, ch, depth, col, extra);
+        c = e + 1;
+      }
+    }
+  }
+  const madePants = a.pants && a.pants.startsWith('c_') ? designs[a.pants] : null;
+  if (a.pants && (madePants || !a.pants.startsWith('c_'))) {
+    const c = madePants ? madePants.base : colors[a.pants], long = madePants ? madePants.len === 'long' : a.pants === 'jeans';
     for (const s of [-1, 1]) box(s*0.51, long ? 1.02 : 1.55, 0, 1.04, long ? 2 : 0.96, 1.06, c, leg(s));
     box(0, 2.14, 0, 2.06, 0.3, 1.06, c);
+    if (madePants) {
+      const top = 2.02, bottom = long ? 0.04 : 1.07, h = top - bottom;
+      pix(madePants, 0, (top + bottom) / 2, 0.545, 2.06, h, 0.03, leg(-1), false, 0, 8);
+      pix(madePants, 0, (top + bottom) / 2, 0.545, 2.06, h, 0.03, leg(1), false, 8, 16);
+    }
   }
+  const madeShirt = a.shirt && a.shirt.startsWith('c_') ? designs[a.shirt] : null;
   if (a.shirt) {
-    const c = colors[a.shirt];
+    const c = madeShirt ? madeShirt.base : (colors[a.shirt] || '#cccccc');
     box(0, 3, 0, 2.08, 2.04, 1.08, c);
     for (const s of [-1, 1]) box(s*1.53, 3.62, 0, 1.06, 0.82, 1.08, c, arm(s));
     if (a.shirt === 'stripes') {
       for (const y of [2.5, 3.05, 3.6]) box(0, y, 0, 2.11, 0.2, 1.11, '#ffffff');
       for (const s of [-1, 1]) box(s*1.53, 3.55, 0, 1.09, 0.2, 1.11, '#ffffff', arm(s));
+    } else if (a.shirt.startsWith('c_')) {
+      if (madeShirt) pix(madeShirt, 0, 3, 0.555, 1.9, 1.9, 0.03);
     } else if (a.shirt === 'bear') {
       // свой мишка на груди
       box(0, 3.2, 0.56, 0.74, 0.58, 0.04, '#b9814a');
@@ -187,6 +219,24 @@ function buildAvatar(a) {
     box(0, 5.42, 0.8, 0.18, 0.18, 0.04, '#d8333a');
   }
   for (const part of out.slice(from)) part.head = true;
+  const madeAcc = a.acc ? designs[a.acc] : null;
+  if (madeAcc) {
+    from = out.length;
+    const rowsOf = madeAcc.grid.length / 16;
+    const filled = [...Array(rowsOf).keys()].filter((r) => madeAcc.grid.slice(r * 16, r * 16 + 16).some(Boolean));
+    const first = filled[0] ?? 0, last = filled[filled.length - 1] ?? rowsOf - 1;
+    if (madeAcc.place === 'glasses') {
+      // очки сидят на глазах: середина нарисованного совпадает с уровнем глаз
+      const h = 1.4 * 6 / 16, ch = h / rowsOf, mid = (first + last + 1) / 2;
+      pix(madeAcc, 0, 4.86 - h / 2 + mid * ch, 0.7, 1.4, h, 0.07);
+    } else if (madeAcc.place === 'hat') {
+      // головной убор не висит в воздухе: нижний нарисованный ряд касается головы
+      const h = 0.75, ch = h / rowsOf;
+      pix(madeAcc, 0, 5.27 - h / 2 + (last + 1) * ch, 0, 1.5, h, 1.5);
+    }
+    // старые вещи («лицо», «спина») больше не показываются
+    for (const part of out.slice(from)) part.head = true;
+  }
   return out;
 }
 
