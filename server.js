@@ -82,7 +82,7 @@ const MAKE_COST = 50, MAX_PRICE = 3000, GRID = 16, MAX_ITEMS = 300, MAX_PER_PLAY
 let shopData = { items: {}, order: [] }; // order: сначала новые
 /* ---------- ID игроков и админы ---------- */
 // ID админов: в Render добавь переменную ADMIN_IDS (через запятую), либо впиши числа сюда
-const ADMIN_LIST = []; // сюда можно вписать ID админов числами
+const ADMIN_LIST = [87001]; // сюда можно вписать ID админов числами
 const ADMIN_IDS = [...new Set([...ADMIN_LIST.map(String), ...env('ADMIN_IDS').split(/[\s,;]+/).filter(Boolean)])];
 const isAdmin = (u) => !!u && u.id != null && ADMIN_IDS.includes(String(u.id));
 let meta = { ids: {} }; // ID -> ключ аккаунта
@@ -327,6 +327,15 @@ async function api(req, res, url) {
       await withUser(tkey, async (u) => { u.banned = ban; if (ban) u.sessions = []; await store.save(tkey, u); });
       if (ban) kick((o) => o.key === tkey);
       return send(res, 200, { ok: true, nick: target.nick, id: target.id ?? null, banned: ban });
+    }
+    if (url === '/api/admin/give') {
+      const t = String(body.target ?? '').trim().replace(/^#/, ''), n = Math.floor(Number(body.amount));
+      if (!Number.isFinite(n) || n < 1 || n > 1_000_000) return send(res, 400, { error: 'Сколько морковок: от 1 до 1000000' });
+      const tkey = /^\d+$/.test(t) ? meta.ids[t] : t ? userKey(t) : null;
+      const target = tkey && await store.get(tkey);
+      if (!target) return send(res, 404, { error: 'Такого игрока нет' });
+      const total = await withUser(tkey, async (u) => { u.carrots = Math.min(10_000_000, (u.carrots || 0) + n); await store.save(tkey, u); return u.carrots; });
+      return send(res, 200, { ok: true, nick: target.nick, id: target.id ?? null, given: n, total });
     }
     if (url === '/api/admin/hide-item') {
       const id = String(body.id ?? '');

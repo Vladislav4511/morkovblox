@@ -161,16 +161,20 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 #fcatch.rare small{color:#b07a00}
 
 /* окно шестерёнки в играх */
-.gmenu{position:absolute;inset:0;z-index:30;background:var(--bg);color:var(--text);display:flex;flex-direction:column;overflow:hidden}
-.gm-top{padding:10px 14px;border-bottom:2px solid var(--line);background:var(--card)}
+.gmenu{position:absolute;inset:0;z-index:30;background:rgba(8,10,18,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);color:#f4f1ea;display:flex;flex-direction:column;overflow:hidden;animation:gmIn .28s ease-out}
+@keyframes gmIn{from{opacity:0;transform:scale(1.03)}to{opacity:1;transform:none}}
+.gmenu .note,.gmenu h3,.gmenu label{color:#f4f1ea}.gmenu .note{opacity:.75}
+.gmenu button:not(.on):not(.big){background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.25);color:#fff}
+.gmenu .big.ghost{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.3);color:#fff}
+.gm-top{padding:10px 14px;border-bottom:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25)}
 .gm-top .tabs{max-width:520px;margin:0 auto}
 .gm-body{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px;max-width:640px;width:100%;margin:0 auto}
 .gm-body h3{font-size:1rem;margin-top:6px}
 .gm-buttons{display:flex;gap:10px}.gm-buttons .big{flex:1;padding:10px}
 .gm-players{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}
-.gm-player{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:6px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
+.gm-player{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);border-radius:14px;padding:6px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
 .gm-player img{width:70px;height:88px;object-fit:contain;background:var(--stage);border-radius:10px}
-.gm-player b{font-size:.85rem;word-break:break-word}.gm-player span{font-size:.8rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.gm-player b{font-size:.85rem;word-break:break-word}.gm-player span{font-size:.8rem;color:#cfd3e0;font-variant-numeric:tabular-nums}
 .gm-edit{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:40;display:flex;gap:8px;align-items:center;background:var(--card);border:2px solid var(--line);border-radius:14px;padding:6px 10px;color:var(--text)}
 .gm-edit label{flex-direction:row;align-items:center;gap:6px;font-size:.85rem}.gm-edit input{width:110px}.gm-edit button{padding:6px 10px}
 .gm-editing .gm-ed{outline:3px dashed #fff;outline-offset:4px;touch-action:none;pointer-events:auto!important}

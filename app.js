@@ -356,3 +356,12 @@ $('#admBan').onclick = () => {
 };
 $('#admUnban').onclick = () => { const t = $('#admTarget').value.trim(); if (t) admin('unban', { target: t }, (r) => `Разбанен: ${r.nick}`); };
 $('#admReset').onclick = () => { if (confirm('Выкинуть всех игроков из игр?')) admin('reset', {}, (r) => `Выкинуто игроков: ${r.kicked}`); };
+$('#admGive').onclick = () => {
+  const t = $('#admTarget').value.trim(), n = Math.floor(Number($('#admAmount').value));
+  if (!t) return ($('#admMsg').textContent = 'Впиши ID или ник игрока');
+  if (!(n >= 1)) return ($('#admMsg').textContent = 'Впиши, сколько морковок');
+  admin('give', { target: t, amount: n }, (r) => {
+    if (r.nick === user.nick) { user.carrots = r.total; showCarrots(user.carrots); }
+    return `${r.nick}${r.id ? ' (ID ' + r.id + ')' : ''}: +${r.given} 🥕, теперь ${r.total}. Игрок увидит их после перезахода`;
+  });
+};
