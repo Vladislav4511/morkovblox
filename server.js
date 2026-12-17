@@ -7,7 +7,7 @@ const scrypt = promisify(crypto.scrypt);
 
 const PORT = process.env.PORT || 3000;
 // Только эти файлы отдаются браузеру
-const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js', 'maker.js'];
+const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js', 'maker.js', 'sound.js', 'gamemenu.js'];
 // убираем пробелы, кавычки и «ИМЯ=», если они попали в значение при копировании
 const env = (name) => (process.env[name] || '').trim()
   .replace(new RegExp('^' + name + '\\s*=\\s*'), '').replace(/^["']|["']$/g, '').trim();
@@ -80,8 +80,28 @@ const SHOP = { glasses: 15, bear: 4 };
 /* ---------- Вещи, которые делают игроки ---------- */
 const MAKE_COST = 50, MAX_PRICE = 3000, GRID = 16, MAX_ITEMS = 300, MAX_PER_PLAYER = 20;
 let shopData = { items: {}, order: [] }; // order: сначала новые
+/* ---------- ID игроков и админы ---------- */
+// ID админов: в Render добавь переменную ADMIN_IDS (через запятую), либо впиши числа сюда
+const ADMIN_LIST = []; // сюда можно вписать ID админов числами
+const ADMIN_IDS = [...new Set([...ADMIN_LIST.map(String), ...env('ADMIN_IDS').split(/[\s,;]+/).filter(Boolean)])];
+const isAdmin = (u) => !!u && u.id != null && ADMIN_IDS.includes(String(u.id));
+let meta = { ids: {} }; // ID -> ключ аккаунта
+function withMeta(change) {
+  const run = (locks.get('meta') || Promise.resolve()).then(change);
+  locks.set('meta', run.catch(() => {}));
+  return run;
+}
+async function newId(key) {
+  return withMeta(async () => {
+    let id;
+    do id = 1 + Math.floor(Math.random() * 99999); while (meta.ids[id]);
+    meta.ids[id] = key;
+    await store.save('meta', meta);
+    return id;
+  });
+}
 const customKind = (id) => (typeof id === 'string' ? shopData.items[id]?.kind : undefined);
-const pubItem = (i) => ({ id: i.id, kind: i.kind, name: i.name, price: i.price, owner: i.owner, base: i.base, len: i.len, place: i.place, grid: i.grid, back: i.back, left: i.left, right: i.right });
+const pubItem = (i) => ({ id: i.id, kind: i.kind, name: i.name, price: i.price, owner: i.owner, base: i.base, len: i.len, place: i.place, grid: i.grid, back: i.back, left: i.left, right: i.right, star: i.star });
 const designsOf = (av) => {
   const d = {};
   for (const id of [av.shirt, av.pants, av.acc]) if (id && shopData.items[id]) d[id] = pubItem(shopData.items[id]);
@@ -112,18 +132,22 @@ function cleanDesign(b) {
   const price = Number(b.price);
   if (!Number.isInteger(price) || price < 0 || price > MAX_PRICE) return { error: 'Цена: от 0 до 3000 морковок' };
   const place = b.kind === 'acc' ? b.place : 'head';
-  if (b.kind === 'acc' && !['glasses', 'hat'].includes(place)) return { error: 'Аксессуар: только очки или головной убор' };
+  if (b.kind === 'acc' && !['glasses', 'hat', 'cap', 'ushanka', 'bandana'].includes(place)) return { error: 'Аксессуар: кепка, ушанка, бандана или очки' };
   const rows = b.kind !== 'acc' ? GRID : place === 'glasses' ? 6 : 8; // очки 16x6, головной убор 16x8, одежда 16x16
   const grid = b.grid;
   if (!Array.isArray(grid) || grid.length !== GRID * rows || !grid.every((c) => c === '' || isColor(c))) return { error: 'Рисунок не подходит' };
   const extra = {};
   for (const k of ['back', 'left', 'right']) {
-    if (b[k] == null || place === 'glasses') continue;
+    if (b[k] == null || place === 'glasses' || place === 'bandana') continue;
     if (!Array.isArray(b[k]) || b[k].length !== GRID * rows || !b[k].every((c) => c === '' || isColor(c))) return { error: 'Рисунок не подходит' };
     if (b[k].some(Boolean)) extra[k] = b[k].map((c) => c.toLowerCase());
   }
+  if (b.star != null && place === 'ushanka') {
+    if (!Array.isArray(b.star) || b.star.length !== 64 || !b.star.every((c) => c === '' || isColor(c))) return { error: 'Рисунок не подходит' };
+    if (b.star.some(Boolean)) extra.star = b.star.map((c) => c.toLowerCase());
+  }
   const filled = grid.filter(Boolean).length;
-  if (b.kind === 'acc' && filled < 4) return { error: 'Нарисуй аксессуар' };
+  if (b.kind === 'acc' && ['glasses', 'hat'].includes(place) && filled < 4) return { error: 'Нарисуй аксессуар' };
   return {
     def: {
       kind: b.kind, name, price, grid: grid.map((c) => c.toLowerCase()), ...extra,
@@ -180,7 +204,7 @@ function rollFish(level) {
 }
 
 const publicUser = (u) => ({
-  nick: u.nick, avatar: cleanAvatar(u.avatar, u.owned), settings: u.settings, carrots: u.carrots || 0, owned: u.owned || [],
+  nick: u.nick, id: u.id, admin: isAdmin(u), avatar: cleanAvatar(u.avatar, u.owned), settings: u.settings, carrots: u.carrots || 0, owned: u.owned || [],
   ownedItems: Object.fromEntries((u.owned || []).filter((id) => shopData.items[id]).map((id) => [id, pubItem(shopData.items[id])])),
   fishing: fishView(u)
 });
@@ -211,7 +235,7 @@ async function auth(bearer) {
   if (!nick64 || !token) return null;
   const key = userKey(Buffer.from(nick64, 'base64url').toString());
   const user = await store.get(key);
-  if (!user || !user.sessions.includes(sha(token))) return null;
+  if (!user || user.banned || !user.sessions.includes(sha(token))) return null;
   return { key, user, token };
 }
 
@@ -255,7 +279,11 @@ async function api(req, res, url) {
     const token = newSession(user);
     if (!(await store.create(userKey(nick), user)))
       return send(res, 409, { error: 'Этот никнейм занят' });
-    return send(res, 200, { token, user: publicUser(user) });
+    return withUser(userKey(nick), async (fresh) => {
+      fresh.id = await newId(userKey(nick));
+      await store.save(userKey(nick), fresh);
+      send(res, 200, { token, user: publicUser(fresh) });
+    });
   }
 
   if (req.method === 'POST' && url === '/api/login') {
@@ -265,7 +293,9 @@ async function api(req, res, url) {
     if (typeof nick !== 'string' || typeof password !== 'string' || nick.length > 16 || password.length > 64) return fail();
     const user = await store.get(userKey(nick));
     if (!user || (await hashPassword(password, user.salt)) !== user.hash) return fail();
+    if (user.banned) return send(res, 403, { error: 'Этот аккаунт заблокирован. Создай новый' });
     return withUser(userKey(nick), async (fresh) => {
+      if (!fresh.id) fresh.id = await newId(userKey(nick));
       const token = newSession(fresh);
       await store.save(userKey(nick), fresh);
       send(res, 200, { token, user: publicUser(fresh) });
@@ -281,6 +311,38 @@ async function api(req, res, url) {
   const session = await auth(req.headers.authorization);
   if (!session) return send(res, 401, { error: 'Нужно войти заново' });
   const { key, user, token } = session;
+  if (!user.id) await withUser(key, async (u) => { if (!u.id) { u.id = await newId(key); await store.save(key, u); } user.id = u.id; });
+
+  if (url.startsWith('/api/admin/')) {
+    if (!isAdmin(user)) return send(res, 403, { error: 'Нет доступа' });
+    const body = req.method === 'POST' ? await readBody(req) : {};
+    const kick = (match) => { for (const [sock, o] of [...players]) if (match(o)) drop(sock, 4010); };
+    if (url === '/api/admin/ban' || url === '/api/admin/unban') {
+      const t = String(body.target ?? '').trim().replace(/^#/, '');
+      const tkey = /^\d+$/.test(t) ? meta.ids[t] : t ? userKey(t) : null;
+      const target = tkey && await store.get(tkey);
+      if (!target) return send(res, 404, { error: 'Такого игрока нет' });
+      if (isAdmin(target)) return send(res, 400, { error: 'Админа забанить нельзя' });
+      const ban = url === '/api/admin/ban';
+      await withUser(tkey, async (u) => { u.banned = ban; if (ban) u.sessions = []; await store.save(tkey, u); });
+      if (ban) kick((o) => o.key === tkey);
+      return send(res, 200, { ok: true, nick: target.nick, id: target.id ?? null, banned: ban });
+    }
+    if (url === '/api/admin/hide-item') {
+      const id = String(body.id ?? '');
+      if (!shopData.items[id]) return send(res, 404, { error: 'Такой вещи уже нет' });
+      await withShop(async () => {
+        delete shopData.items[id]; shopData.order = shopData.order.filter((x) => x !== id);
+        await store.save('shop', shopData);
+      });
+      return send(res, 200, { ok: true });
+    }
+    if (url === '/api/admin/reset') { // тихо выкидывает всех из игр, без сообщений
+      const n = players.size; kick(() => true);
+      return send(res, 200, { ok: true, kicked: n });
+    }
+    return send(res, 404, { error: 'Не найдено' });
+  }
 
   if (req.method === 'GET' && url === '/api/me') return send(res, 200, { user: publicUser(user) });
   if (req.method === 'POST' && url === '/api/save') {
@@ -491,8 +553,8 @@ async function onMessage(socket, m) {
   const { user, key } = session;
   for (const [other, o] of players) if (o.key === key) drop(other, 4001);
   const room = m.room === 'fish' ? 'fish' : 'obby';
-  const me = { id: nextId++, key, room, nick: user.nick, avatar: cleanAvatar(user.avatar, user.owned), state: cleanState(m.state) };
-  const view = (o) => ({ id: o.id, nick: o.nick, avatar: { ...o.avatar, designs: designsOf(o.avatar) }, state: o.state });
+  const me = { id: nextId++, joined: Date.now(), key, room, nick: user.nick, avatar: cleanAvatar(user.avatar, user.owned), state: cleanState(m.state) };
+  const view = (o) => ({ id: o.id, nick: o.nick, avatar: { ...o.avatar, designs: designsOf(o.avatar) }, state: o.state, ago: Date.now() - (o.joined || Date.now()) });
   sendWs(socket, { type: 'welcome', id: me.id, now: Date.now(), fishing: fishView(user),
     players: [...players.values()].filter((o) => o.room === room).map(view) });
   broadcast({ type: 'join', player: view(me) }, null, room);
@@ -544,7 +606,8 @@ setInterval(() => {
   }
 }, 66).unref();
 
-store.get('shop').then((d) => { if (d?.items) shopData = d; }).catch((e) => console.warn('Магазин не загрузился:', e.message)).then(() => {
+store.get('meta').then((m) => { if (m?.ids) meta = m; }).catch((e) => console.warn('Список ID не загрузился:', e.message))
+  .then(() => store.get('shop')).then((d) => { if (d?.items) shopData = d; }).catch((e) => console.warn('Магазин не загрузился:', e.message)).then(() => {
   server.listen(PORT, () => {
     console.log(`Морковьблокс запущен на порту ${PORT}, хранилище: ${store.name}`);
     if (process.env.RENDER && store.name === 'file')

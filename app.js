@@ -70,6 +70,8 @@ function enter(u) {
   $('#auth').hidden = true;
   $('#game').hidden = false;
   $('#who').textContent = user.nick;
+  $('#myId').textContent = user.id ?? '…';
+  $('#adminOpen').hidden = !user.admin;
   showCarrots(user.carrots);
   setTheme(user.settings.theme);
   $('#sens').value = user.settings.sensitivity;
@@ -217,6 +219,15 @@ function showShop() {
     buy.disabled = owned;
     buy.onclick = () => buyItem(item);
     row.append(name, buy);
+    if (user.admin && item.by) { // админ может убрать неподходящую вещь из магазина
+      const ban = document.createElement('button');
+      ban.type = 'button'; ban.textContent = '🚫'; ban.title = 'Забанить вещь';
+      ban.onclick = async () => {
+        if (!confirm(`Убрать «${item.name}» из магазина навсегда?`)) return;
+        try { await api('/api/admin/hide-item', { id: item.id }); toast('Вещь забанена'); await loadCommunity(); renderCatalog(); view?.set(av()); } catch (e) { toast(e.message); }
+      };
+      row.append(ban);
+    }
     return row;
   }));
 }
@@ -268,7 +279,7 @@ $('#playObby').onclick = () => {
   flush(); // чтобы другие увидели свежий скин
   $('#gamepage').hidden = true;
   Obby.start({
-    token, avatar: av(), settings: user.settings, notify: toast,
+    token, nick: user.nick, avatar: av(), settings: user.settings, notify: toast,
     onCarrots: showCarrots,
     onStop: () => setTimeout(showOnline, 500),
     onSettings() {
@@ -284,7 +295,7 @@ $('#playFish').onclick = () => {
   flush();
   $('#fishpage').hidden = true;
   Fishing.start({
-    token, avatar: av(), settings: user.settings, notify: toast,
+    token, nick: user.nick, avatar: av(), settings: user.settings, notify: toast,
     onStop: () => setTimeout(showOnline, 500),
     onSettings() {
       $('#sens').value = user.settings.sensitivity;
@@ -300,6 +311,9 @@ $('#sens').oninput = (e) => {
   $('#sensOut').textContent = (+e.target.value).toFixed(1);
   save({ settings: user.settings });
 };
+const showSound = () => $('#soundToggle').textContent = Sound.enabled() ? '🔊 Звуки: вкл' : '🔇 Звуки: выкл';
+$('#soundToggle').onclick = () => { Sound.setEnabled(!Sound.enabled()); showSound(); Sound.play('click'); };
+showSound();
 $$('[data-theme-set]').forEach((b) => b.onclick = () => {
   user.settings.theme = b.dataset.themeSet;
   setTheme(user.settings.theme);
@@ -328,3 +342,17 @@ document.addEventListener('pointerup', () => {
   if (document.querySelector('#obby:not([hidden]), #fishing:not([hidden])')) return;
   document.documentElement.requestFullscreen?.().catch(() => {});
 });
+
+/* ---------- Админ-панель ---------- */
+$('#adminOpen').onclick = () => { $('#admMsg').textContent = ''; $('#admin').hidden = false; };
+async function admin(path, body, okText) {
+  try { const r = await api('/api/admin/' + path, body); $('#admMsg').textContent = okText(r); }
+  catch (e) { $('#admMsg').textContent = e.message; }
+}
+$('#admBan').onclick = () => {
+  const t = $('#admTarget').value.trim();
+  if (t && confirm(`Забанить игрока ${t}? Ему придётся делать новый аккаунт.`))
+    admin('ban', { target: t }, (r) => `Забанен: ${r.nick}${r.id ? ' (ID ' + r.id + ')' : ''}`);
+};
+$('#admUnban').onclick = () => { const t = $('#admTarget').value.trim(); if (t) admin('unban', { target: t }, (r) => `Разбанен: ${r.nick}`); };
+$('#admReset').onclick = () => { if (confirm('Выкинуть всех игроков из игр?')) admin('reset', {}, (r) => `Выкинуто игроков: ${r.kicked}`); };

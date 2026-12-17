@@ -69,7 +69,7 @@ const Fishing = (() => {
 
   /* ---------- Состояние ---------- */
   let r = null, active = false, busy = false, frame = 0, last = 0, me, camYaw, camPitch, panelOpen = false, ctx = null;
-  let ws = null, sendTimer, retryTimer, loadTimer, noteTimer, catchTimer, opts;
+  let joinedAt = Date.now(), held = true, ws = null, sendTimer, retryTimer, loadTimer, noteTimer, catchTimer, opts;
   let inv = { rub: 0, bag: {}, rod: 1, price: 50 };
   const others = new Map(), keys = new Set(), joy = { id: null, x: 0, y: 0 };
   let look = null, jumpHeld = false;
@@ -84,6 +84,8 @@ const Fishing = (() => {
     $('#frodslot').style.setProperty('--tier', tier(inv.rod));
     $('#frodslot i').innerHTML = rodSvg(tier(inv.rod));
     $('#fheld').innerHTML = rodSvg(tier(inv.rod));
+    $('#fheld').hidden = !held;
+    $('#frodslot').classList.toggle('off', !held);
     if (!$('#finv').hidden) renderInv();
   }
   function note(text, ms = 2200) {
@@ -97,13 +99,14 @@ const Fishing = (() => {
     el.children[0].textContent = `${ICONS[item]} ${NAMES[item]}`;
     el.children[1].textContent = RARE[item] ? 'Редкая' : (item === 'boot' || item === 'pack') ? 'Мусор' : 'Обычная';
     el.classList.toggle('rare', !!RARE[item]);
+    Sound.play(RARE[item] ? 'rare' : (item === 'boot' || item === 'pack') ? 'junk' : 'common');
     el.hidden = false;
     clearTimeout(catchTimer);
     catchTimer = setTimeout(() => el.hidden = true, 2400);
   }
   function reset() {
     me = { x: 0, y: 0, z: 6, vy: 0, yaw: 0, ground: true, moving: false, rod: 1, bite: false, cx: 0, cz: 0 };
-    camYaw = 0; camPitch = 0.12; panelOpen = false; root.classList.remove('inv-open');
+    held = true; camYaw = 0; camPitch = 0.12; panelOpen = false; root.classList.remove('inv-open');
     $('#fpanel').hidden = true; $('#finv').hidden = true; $('#fcatch').hidden = true;
   }
 
@@ -114,13 +117,19 @@ const Fishing = (() => {
   const canCast = () => { const t = target(); return inWater(t.x, t.z); };
 
   const actions = {
-    cast() {
-      const t = target();
+    cast(t = target()) {
       if (!inWater(t.x, t.z)) return;
       me.rod = 2; me.bite = false; me.cx = t.x; me.cz = t.z;
       sendWs({ type: 'cast', cx: t.x, cz: t.z });
     },
     reel() { sendWs({ type: 'reel' }); },
+    // убрать удочку из рук или достать её снова
+    toggleRod() {
+      if (panelOpen) return;
+      if (held && me.rod === 2) sendWs({ type: 'reel' });
+      held = !held; if (!held) { me.rod = 1; me.bite = false; }
+      hud(); updateContext();
+    },
     talk() { openPanel(); }
   };
 
@@ -129,12 +138,38 @@ const Fishing = (() => {
     if (panelOpen) ctx = null;
     else if (me.rod === 2) ctx = me.bite ? { label: 'Тянуть!', act: 'reel', hot: true } : { label: 'Смотать', act: 'reel' };
     else if (dist(NPC) < 4) ctx = { label: '💬 Рыбак', act: 'talk' };
-    else if (canCast()) ctx = { label: '🎣 Закинуть', act: 'cast' };
     const b = $('#fact');
     b.hidden = !ctx; b.textContent = ctx?.label || '';
     b.classList.toggle('hot', !!ctx?.hot);
   }
   function doAction() { if (active && ctx) actions[ctx.act](); }
+
+  // тап по воде: луч из камеры до поверхности озера -> туда летит поплавок
+  const ZOOM = () => Math.min(1.25, Math.max(0.75, canvas.clientWidth / canvas.clientHeight * 1.6));
+  function waterPoint(px, py) {
+    const W = canvas.clientWidth, H = canvas.clientHeight, aspect = W / H, zoom = ZOOM();
+    const cosP = Math.cos(camPitch);
+    const fw = [Math.sin(camYaw) * cosP, -Math.sin(camPitch), Math.cos(camYaw) * cosP];
+    const n = (v) => { const l = Math.hypot(...v); return v.map((c) => c / l); };
+    const rt = n([-fw[2], 0, fw[0]]); // как в рендерере: вправо = вперёд x вверх
+    const up = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
+    const nx = (2 * px / W - 1) / (zoom / aspect), ny = (1 - 2 * py / H) / zoom;
+    const d = [0, 1, 2].map((i) => fw[i] + rt[i] * nx + up[i] * ny);
+    if (d[1] >= -0.01) return null; // выше горизонта
+    const k = (-0.5 - (me.y + 1.6)) / d[1];
+    return { x: me.x + d[0] * k, z: me.z + d[2] * k };
+  }
+  function tapAt(px, py) {
+    if (!active || panelOpen || !held) return;
+    if (me.rod === 2) { if (me.bite) actions.reel(); return; }
+    const w = waterPoint(px, py);
+    if (!w) return;
+    const dx = w.x - me.x, dz = w.z - me.z, l = Math.hypot(dx, dz), max = 7.5;
+    const t = l > max ? { x: me.x + dx / l * max, z: me.z + dz / l * max } : w;
+    if (!inWater(t.x, t.z)) return;
+    me.yaw = camYaw;
+    actions.cast(t);
+  }
 
   /* ---------- Рыбак: продажа и прокачка ---------- */
   function renderPanel(message) {
@@ -248,14 +283,14 @@ const Fishing = (() => {
 
   /* ---------- Мультиплеер ---------- */
   const state = () => ({ x: +me.x.toFixed(2), y: +me.y.toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(2), vy: +me.vy.toFixed(2), moving: me.moving,
-    ground: me.ground, lv: inv.rod, rod: me.rod, bite: me.bite, cx: +me.cx.toFixed(1), cz: +me.cz.toFixed(1) });
+    ground: me.ground, lv: inv.rod, rod: held ? me.rod : 0, bite: me.bite, cx: +me.cx.toFixed(1), cz: +me.cz.toFixed(1) });
 
   function removePlayer(id) { others.get(id)?.tag.remove(); others.delete(id); }
   function addPlayer(p) {
     removePlayer(p.id);
     const tag = document.createElement('span');
     tag.textContent = p.nick; tags.append(tag);
-    others.set(p.id, { ...p.state, to: p.state, pose: createPose(), tag, boxes: buildAvatar(p.avatar) });
+    others.set(p.id, { ...p.state, to: p.state, pose: createPose(), tag, boxes: buildAvatar(p.avatar), nick: p.nick, avatar: p.avatar, since: Date.now() - (p.ago || 0) });
   }
   function connect() {
     ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
@@ -279,6 +314,7 @@ const Fishing = (() => {
     ws.onclose = (e) => {
       [...others.keys()].forEach(removePlayer);
       if (!active) return;
+      if (e.code === 4010) { stop(); history.back(); return; } // выкинул админ: без сообщений
       if (e.code === 4001) return opts.notify('Ты зашёл в игру с другого устройства');
       retryTimer = setTimeout(connect, 2000);
     };
@@ -313,9 +349,9 @@ const Fishing = (() => {
   root.addEventListener('pointerdown', (e) => {
     if (!active) return;
     const kind = e.target.closest('#fstick') ? 'stick' : e.target.closest('#fjump') ? 'jump'
-      : e.target.closest('button, .card, input, label, a') ? null : 'look';
+      : e.target.closest('button, .card, input, label, a, .gmenu, .gm-edit, #fhotbar') ? null : 'look';
     if (!kind) return;
-    pts.set(e.pointerId, { kind, x: e.clientX, y: e.clientY });
+    pts.set(e.pointerId, { kind, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t0: performance.now() });
     if (kind === 'stick') { joy.id = e.pointerId; moveStick(e); }
     else if (kind === 'jump') jumpHeld = true;
   });
@@ -336,6 +372,7 @@ const Fishing = (() => {
     pts.delete(e.pointerId);
     if (p.kind === 'stick') dropStick();
     else if (p.kind === 'jump') jumpHeld = [...pts.values()].some((q) => q.kind === 'jump');
+    else if (p.kind === 'look' && e.type === 'pointerup' && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < 12 && performance.now() - p.t0 < 400) tapAt(e.clientX, e.clientY);
   };
   addEventListener('pointerup', release);
   addEventListener('pointercancel', release);
@@ -378,23 +415,20 @@ const Fishing = (() => {
   }
   $('#fbagbtn').onclick = () => { if (!$('#finv').hidden) { $('#finv').hidden = true; panelOpen = false; root.classList.remove('inv-open'); return; } panelOpen = true; keys.clear(); root.classList.add('inv-open'); renderInv(); $('#finv').hidden = false; };
   $('#finvclose').onclick = () => { $('#finv').hidden = true; panelOpen = false; root.classList.remove('inv-open'); };
-  $('#fgear').onclick = () => $('#fmenu').hidden = !$('#fmenu').hidden;
-  $('#fresume').onclick = () => $('#fmenu').hidden = true;
-  $('#fsens').oninput = (e) => {
-    opts.settings.sensitivity = +e.target.value;
-    $('#fsensOut').textContent = (+e.target.value).toFixed(1);
-    opts.onSettings();
-  };
-  $('#fquit').onclick = () => leave();
+  const menu = GameMenu.mount({
+    root, gear: $('#fgear'), name: 'fish',
+    controls: [{ sel: '#fstick', label: 'Джойстик' }, { sel: '#fjump', label: 'Прыжок' }, { sel: '#fhotbar', label: 'Удочка' }, { sel: '#fbagbtn', label: 'Рюкзак' }],
+    settings: () => opts.settings, onSettings: () => opts.onSettings(), onQuit: () => leave(),
+    players: () => [{ nick: opts.nick, avatar: opts.avatar, since: joinedAt }, ...[...others.values()].map((p) => ({ nick: p.nick, avatar: p.avatar, since: p.since }))]
+  });
+  $('#frodslot').onclick = () => actions.toggleRod();
 
   function start(options) {
     if (busy || active) return;
     r ||= createRenderer(canvas);
     if (!r) return options.notify('Этот браузер не поддерживает 3D (WebGL)');
     opts = options; busy = true;
-    root.hidden = false; $('#fmenu').hidden = true; $('#fnote').textContent = '';
-    $('#fsens').value = opts.settings.sensitivity;
-    $('#fsensOut').textContent = (+opts.settings.sensitivity).toFixed(1);
+    root.hidden = false; menu.hide(); joinedAt = Date.now(); $('#fnote').textContent = '';
     document.activeElement?.blur();
     history.pushState({ fish: true }, '');
     fullscreen(); // только сразу после нажатия браузер разрешает полный экран
@@ -425,7 +459,7 @@ const Fishing = (() => {
   function leave() {
     if (!active) return;
     disconnect(); busy = true;
-    $('#fmenu').hidden = true; $('#fpanel').hidden = true; $('#finv').hidden = true;
+    menu.hide(); $('#fpanel').hidden = true; $('#finv').hidden = true;
     showLoader('Выходим из игры…', () => { close(); history.back(); });
   }
   function stop() {
@@ -433,5 +467,5 @@ const Fishing = (() => {
     clearTimeout(loadTimer); disconnect(); close();
   }
 
-  return { start, stop, debug: () => ({ me, others, inv, ctx, keys, hud, turn: (y) => { camYaw = y; } }) };
+  return { start, stop, debug: () => ({ me, others, inv, ctx, keys, hud, tapAt, held: () => held, waterPoint, turn: (y) => { camYaw = y; } }) };
 })();

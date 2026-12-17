@@ -1,0 +1,42 @@
+/* Звуки игры (рисуем сами через WebAudio, файлов не нужно). Включаются и выключаются в настройках */
+const Sound = (() => {
+  const KEY = 'mb_sound';
+  let ac = null;
+  const enabled = () => { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } };
+  const setEnabled = (v) => { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch {} };
+  const audio = () => {
+    try {
+      ac ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+      return ac;
+    } catch { return null; }
+  };
+  // одна нота: частота, начало (сек), длина, тип волны, громкость, до какой частоты скользит
+  function tone(a, f, at, len, type = 'sine', vol = 0.18, to) {
+    const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + at;
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + len);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(a.destination);
+    o.start(t); o.stop(t + len + 0.05);
+  }
+  const sounds = {
+    // мусор: грустное «уа-уа» вниз
+    junk(a) { tone(a, 330, 0, 0.3, 'sawtooth', 0.12, 220); tone(a, 262, 0.32, 0.55, 'sawtooth', 0.12, 130); },
+    // обычная: весёлый «блюп»
+    common(a) { tone(a, 620, 0, 0.12, 'triangle', 0.2); tone(a, 830, 0.1, 0.2, 'triangle', 0.2); },
+    // редкая: чуть лучше обычной, но рядом с ней: три ноты вверх и блеск
+    rare(a) { tone(a, 620, 0, 0.12, 'triangle', 0.2); tone(a, 830, 0.1, 0.12, 'triangle', 0.2); tone(a, 1050, 0.2, 0.3, 'triangle', 0.2); tone(a, 1580, 0.32, 0.35, 'sine', 0.1); },
+    click(a) { tone(a, 500, 0, 0.06, 'square', 0.06); }
+  };
+  function play(name) {
+    if (!enabled()) return;
+    const a = audio();
+    if (a) sounds[name]?.(a);
+  }
+  // на телефоне звук разрешают только после касания: разбудим при первом нажатии
+  addEventListener('pointerdown', () => { if (enabled()) audio(); }, { once: true });
+  return { play, enabled, setEnabled };
+})();

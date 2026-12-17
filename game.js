@@ -6,7 +6,7 @@ const Obby = (() => {
   const LOADING = 3000, NAME_DISTANCE = 9; // ник виден только вблизи
 
   let r = null, active = false, busy = false, frame = 0, last = 0, acc = 0, me, camYaw, camPitch, won, cp;
-  let ws = null, sendTimer, retryTimer, loadTimer, noteTimer, timeShift = 0, opts;
+  let joinedAt = Date.now(), ws = null, sendTimer, retryTimer, loadTimer, noteTimer, timeShift = 0, opts;
   const others = new Map(), keys = new Set(), joy = { id: null, x: 0, y: 0 };
   let jumpHeld = false, look = null;
   const now = () => (Date.now() + timeShift) / 1000; // общее время, чтобы препятствия совпадали у всех
@@ -204,7 +204,7 @@ const Obby = (() => {
     removePlayer(p.id);
     const tag = document.createElement('span');
     tag.textContent = p.nick; tags.append(tag);
-    others.set(p.id, { ...p.state, to: p.state, pose: createPose(), tag, boxes: buildAvatar(p.avatar) });
+    others.set(p.id, { ...p.state, to: p.state, pose: createPose(), tag, boxes: buildAvatar(p.avatar), nick: p.nick, avatar: p.avatar, since: Date.now() - (p.ago || 0) });
   }
   function connect() {
     ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
@@ -221,6 +221,7 @@ const Obby = (() => {
     ws.onclose = (e) => {
       [...others.keys()].forEach(removePlayer);
       if (!active) return;
+      if (e.code === 4010) { stop(); history.back(); return; } // выкинул админ: без сообщений
       if (e.code === 4001) return opts.notify('Ты зашёл в игру с другого устройства');
       retryTimer = setTimeout(connect, 2000);
     };
@@ -252,7 +253,7 @@ const Obby = (() => {
   root.addEventListener('pointerdown', (e) => {
     if (!active) return;
     const kind = e.target.closest('#stick') ? 'stick' : e.target.closest('#jump') ? 'jump'
-      : e.target.closest('button, .card, input, label, a') ? null : 'look';
+      : e.target.closest('button, .card, input, label, a, .gmenu, .gm-edit') ? null : 'look';
     if (!kind) return;
     pts.set(e.pointerId, { kind, x: e.clientX, y: e.clientY });
     if (kind === 'stick') { joy.id = e.pointerId; moveStick(e); }
@@ -297,24 +298,20 @@ const Obby = (() => {
     loadTimer = setTimeout(() => { loader.hidden = true; done(); }, LOADING);
   }
 
-  $('#gear').onclick = () => $('#menu').hidden = !$('#menu').hidden;
-  $('#resume').onclick = () => $('#menu').hidden = true;
-  $('#gameSens').oninput = (e) => {
-    opts.settings.sensitivity = +e.target.value;
-    $('#gameSensOut').textContent = (+e.target.value).toFixed(1);
-    opts.onSettings();
-  };
+  const menu = GameMenu.mount({
+    root, gear: $('#gear'), name: 'obby',
+    controls: [{ sel: '#stick', label: 'Джойстик' }, { sel: '#jump', label: 'Прыжок' }],
+    settings: () => opts.settings, onSettings: () => opts.onSettings(), onQuit: () => leave(),
+    players: () => [{ nick: opts.nick, avatar: opts.avatar, since: joinedAt }, ...[...others.values()].map((p) => ({ nick: p.nick, avatar: p.avatar, since: p.since }))]
+  });
   $('#again').onclick = () => { $('#again').blur(); restart(); };
-  $('#quit').onclick = () => leave();
 
   function start(options) {
     if (busy || active) return;
     r ||= createRenderer(canvas);
     if (!r) return options.notify('Этот браузер не поддерживает 3D (WebGL)');
     opts = options; busy = true;
-    root.hidden = false; $('#menu').hidden = true; $('#win').hidden = true; $('#note').textContent = '';
-    $('#gameSens').value = opts.settings.sensitivity;
-    $('#gameSensOut').textContent = (+opts.settings.sensitivity).toFixed(1);
+    root.hidden = false; menu.hide(); joinedAt = Date.now(); $('#win').hidden = true; $('#note').textContent = '';
     document.activeElement?.blur();
     history.pushState({ obby: true }, '');
     fullscreen(); // только сразу после нажатия браузер разрешает полный экран
@@ -345,7 +342,7 @@ const Obby = (() => {
   function leave() {
     if (!active) return;
     disconnect(); busy = true;
-    $('#menu').hidden = true;
+    menu.hide();
     showLoader('Выходим из игры…', () => { close(); history.back(); });
   }
   // мгновенная остановка (например, если нужно войти заново)

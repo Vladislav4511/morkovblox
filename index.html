@@ -75,6 +75,9 @@
         <input id="sens" type="range" min="0.2" max="3" step="0.1">
       </label>
       <p class="note">Для камеры в игре и поворота персонажа в каталоге.</p>
+      <p class="note">Твой ID: <b id="myId">…</b></p>
+      <button type="button" id="adminOpen" hidden>🛠 Админ-панель</button>
+      <button type="button" id="soundToggle">🔊 Звуки: вкл</button>
       <div class="tabs">
         <button type="button" data-theme-set="light">☀️ Светлая тема</button>
         <button type="button" data-theme-set="dark">🌙 Ночная тема</button>
@@ -118,6 +121,21 @@
   </div>
 </section>
 
+<section id="admin" class="sheet" hidden>
+  <div class="card">
+    <button type="button" class="close" data-close="admin" aria-label="Закрыть">✕</button>
+    <h2>🛠 Админ-панель</h2>
+    <label>ID или ник игрока <input id="admTarget" autocomplete="off" placeholder="Например, 660"></label>
+    <div class="tabs">
+      <button type="button" id="admBan" class="big">Забанить</button>
+      <button type="button" id="admUnban">Разбанить</button>
+    </div>
+    <button type="button" id="admReset" class="big ghost">Сбросить сервер (выкинуть всех)</button>
+    <p class="note">Вещь, которая не подходит, банится в магазине: у админа рядом с каждой вещью игроков есть кнопка 🚫.</p>
+    <p id="admMsg" class="note"></p>
+  </div>
+</section>
+
 <section id="maker" class="sheet" hidden>
   <div class="card">
     <button type="button" class="close" data-close="maker" aria-label="Закрыть">✕</button>
@@ -133,14 +151,15 @@
       <label id="mkLenRow" hidden>Длина
         <select id="mkLen"><option value="long">Штаны</option><option value="short">Шорты</option></select></label>
       <label id="mkPlaceRow" hidden>Что делаем
-        <select id="mkPlace"><option value="hat">Головной убор (кепка, ушанка, бандана)</option><option value="glasses">Очки</option></select></label>
+        <select id="mkPlace"><option value="cap">Кепка</option><option value="ushanka">Шапка-ушанка</option><option value="bandana">Бандана</option><option value="glasses">Очки</option></select></label>
     </div>
-    <p class="note" id="mkHelp">Выбери цвет вещи и рисуй по клеточкам или загрузи фото: оно превратится в узор, который можно дорисовать. Лицо делать нельзя, только очки и головные уборы.</p>
+    <p class="note" id="mkHelp">Выбери цвет вещи и рисуй по клеточкам или загрузи фото: оно превратится в узор, который можно дорисовать. Лицо делать нельзя.</p>
     <div id="mkSides" class="tabs">
       <button type="button" data-side="grid" class="on">Спереди</button>
       <button type="button" data-side="back">Сзади</button>
       <button type="button" data-side="left">Слева</button>
       <button type="button" data-side="right">Справа</button>
+      <button type="button" data-side="star" id="mkStarTab" hidden>Звезда</button>
     </div>
     <canvas id="mkPx" width="320" height="320" aria-label="Рисунок"></canvas>
     <div class="mkTools">
@@ -163,13 +182,6 @@
   <canvas id="world"></canvas>
   <div id="tags"></div>
   <button type="button" id="gear" aria-label="Настройки игры">⚙️</button>
-  <div id="menu" class="card over" hidden>
-    <label>Чувствительность камеры: <output id="gameSensOut"></output>
-      <input id="gameSens" type="range" min="0.2" max="3" step="0.1">
-    </label>
-    <button type="button" id="resume">Продолжить</button>
-    <button type="button" id="quit" class="big">Выйти из игры</button>
-  </div>
   <div id="hud"><b id="level"></b><span id="note" role="status"></span></div>
   <div id="win" class="card over" hidden>
     <h2>🎉 Ты победил!</h2>
@@ -195,13 +207,6 @@
     <b id="finvtotal"></b>
     <h2>🎒 Инвентарь</h2>
     <div id="finvlist"></div>
-  </div>
-  <div id="fmenu" class="card over" hidden>
-    <label>Чувствительность камеры: <output id="fsensOut"></output>
-      <input id="fsens" type="range" min="0.2" max="3" step="0.1">
-    </label>
-    <button type="button" id="fresume">Продолжить</button>
-    <button type="button" id="fquit" class="big">Выйти из игры</button>
   </div>
   <span id="frubpill">₽ 0</span>
   <div id="fhudbox"><span id="fnote" role="status"></span></div>
@@ -233,6 +238,8 @@
 <script src="/avatar.js"></script>
 <script src="/anim.js"></script>
 <script src="/level.js"></script>
+<script src="/sound.js"></script>
+<script src="/gamemenu.js"></script>
 <script src="/game.js"></script>
 <script src="/fish.js"></script>
 <script src="/maker.js"></script>

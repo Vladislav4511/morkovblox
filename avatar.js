@@ -201,8 +201,8 @@ function buildAvatar(a) {
         pix(madeShirt, 0, 3, 0.555, 1.9, 1.9, 0.03);
         const bs = back(madeShirt);
         if (bs) pix(bs, 0, 3, -0.555, 1.9, 1.9, 0.03, undefined, true);
-        pixZ(madeShirt.left, -2.075, 3, 1.06, 2.0, 0.03, arm(-1), false);
-        pixZ(madeShirt.right, 2.075, 3, 1.06, 2.0, 0.03, arm(1), true);
+        pixZ(madeShirt.left, -2.075, 3.62, 1.08, 0.82, 0.03, arm(-1), false);
+        pixZ(madeShirt.right, 2.075, 3.62, 1.08, 0.82, 0.03, arm(1), true);
       }
     } else if (a.shirt === 'bear') {
       // свой мишка на груди
@@ -256,7 +256,37 @@ function buildAvatar(a) {
     const rowsOf = madeAcc.grid.length / 16;
     const filled = [...Array(rowsOf).keys()].filter((r) => madeAcc.grid.slice(r * 16, r * 16 + 16).some(Boolean));
     const first = filled[0] ?? 0, last = filled[filled.length - 1] ?? rowsOf - 1;
-    if (madeAcc.place === 'glasses') {
+    const shade = (hex, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+    const bc = madeAcc.base || '#888888', P = madeAcc.place;
+    if (P === 'cap') {
+      box(0, 5.46, 0, 1.44, 0.48, 1.44, bc);
+      box(0, 5.74, 0, 1.1, 0.1, 1.1, bc);
+      box(0, 5.8, 0, 0.18, 0.08, 0.18, shade(bc, 0.7));
+      box(0, 5.24, 0.95, 1.3, 0.06, 0.5, shade(bc, 0.75)); // козырёк
+      pix(madeAcc, 0, 5.46, 0.735, 1.44, 0.48, 0.03);
+      const bk = back(madeAcc); if (bk) pix(bk, 0, 5.46, -0.735, 1.44, 0.48, 0.03, undefined, true);
+      pixZ(madeAcc.left, -0.735, 5.46, 1.44, 0.48, 0.03, undefined, false);
+      pixZ(madeAcc.right, 0.735, 5.46, 1.44, 0.48, 0.03, undefined, true);
+    } else if (P === 'ushanka') {
+      const fur = '#e8dcc4';
+      box(0, 5.43, 0, 1.46, 0.42, 1.46, bc);
+      box(0, 5.7, 0, 1.18, 0.16, 1.18, bc);
+      box(0, 5.2, 0, 1.5, 0.1, 1.5, fur);
+      for (const sx of [-1, 1]) { box(sx*0.75, 4.82, -0.02, 0.18, 0.96, 0.82, bc); box(sx*0.76, 4.27, -0.02, 0.2, 0.18, 0.84, fur); }
+      box(0, 4.95, -0.74, 1.4, 0.7, 0.14, bc);
+      pix(madeAcc, 0, 5.43, 0.745, 1.46, 0.42, 0.03);
+      const bk = back(madeAcc); if (bk) pix(bk, 0, 5.43, -0.745, 1.46, 0.42, 0.03, undefined, true);
+      pixZ(madeAcc.left, -0.762, 5.43, 1.46, 0.42, 0.03, undefined, false);
+      pixZ(madeAcc.right, 0.762, 5.43, 1.46, 0.42, 0.03, undefined, true);
+      if (madeAcc.star && madeAcc.star.some(Boolean)) {
+        const g = madeAcc.star, cw = 0.4 / 8; // своя картинка вместо звёздочки
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (g[r * 8 + c]) box(-0.2 + (c + 0.5) * cw, 5.63 - (r + 0.5) * cw, 0.8, cw, cw, 0.04, g[r * 8 + c]);
+      } else box(0, 5.43, 0.8, 0.18, 0.18, 0.04, '#d8333a');
+    } else if (P === 'bandana') {
+      box(0, 5.25, 0, 1.4, 0.16, 1.4, bc);
+      box(0, 5.25, -0.76, 0.3, 0.3, 0.12, shade(bc, 0.8));
+      for (const sx of [-1, 1]) box(sx*0.1, 5.0, -0.78, 0.12, 0.3, 0.06, bc);
+    } else if (madeAcc.place === 'glasses') {
       // очки сидят на глазах: середина нарисованного совпадает с уровнем глаз
       const h = 1.4 * 6 / 16, ch = h / rowsOf, mid = (first + last + 1) / 2;
       pix(madeAcc, 0, 4.86 - h / 2 + mid * ch, 0.7, 1.4, h, 0.07);
