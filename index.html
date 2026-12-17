@@ -136,6 +136,12 @@
         <select id="mkPlace"><option value="hat">Головной убор (кепка, ушанка, бандана)</option><option value="glasses">Очки</option></select></label>
     </div>
     <p class="note" id="mkHelp">Выбери цвет вещи и рисуй по клеточкам или загрузи фото: оно превратится в узор, который можно дорисовать. Лицо делать нельзя, только очки и головные уборы.</p>
+    <div id="mkSides" class="tabs">
+      <button type="button" data-side="grid" class="on">Спереди</button>
+      <button type="button" data-side="back">Сзади</button>
+      <button type="button" data-side="left">Слева</button>
+      <button type="button" data-side="right">Справа</button>
+    </div>
     <canvas id="mkPx" width="320" height="320" aria-label="Рисунок"></canvas>
     <div class="mkTools">
       <input type="color" id="mkColor" value="#e8505b" aria-label="Цвет кисти">

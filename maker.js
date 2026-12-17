@@ -6,10 +6,25 @@ const Maker = (() => {
   const rowsFor = () => kind !== 'acc' ? 16 : $('#mkPlace').value === 'glasses' ? 6 : 8;
   let R = 16;
   const px = $('#mkPx'), ctx = px.getContext('2d');
-  let kind = 'shirt', tool = 'draw', grid = Array(N * R).fill(''), view = null, onDone = null, busy = false, drawing = null;
+  let kind = 'shirt', tool = 'draw', side = 'grid', faces = {}, grid = Array(N * R).fill(''), view = null, onDone = null, busy = false, drawing = null;
 
+  // у вещи четыре стороны: спереди (grid), сзади, слева, справа
+  const SIDES = ['grid', 'back', 'left', 'right'], YAW = { grid: -0.4, back: Math.PI - 0.4, left: Math.PI / 2, right: -Math.PI / 2 };
+  const empty = () => Array(N * R).fill('');
+  const facesOut = () => {
+    faces[side] = grid;
+    const o = { grid: [...(faces.grid || empty())] };
+    for (const k of ['back', 'left', 'right']) if (faces[k]?.some(Boolean) && !(kind === 'acc' && $('#mkPlace').value === 'glasses')) o[k] = [...faces[k]];
+    return o;
+  };
+  function setSide(k) {
+    faces[side] = grid; side = k; grid = faces[k] || (faces[k] = empty());
+    document.querySelectorAll('#mkSides button').forEach((b) => b.classList.toggle('on', b.dataset.side === k));
+    view?.face(YAW[k]);
+    refresh();
+  }
   const def = () => ({
-    id: 'c_preview', kind, name: '', price: 0, grid: [...grid],
+    id: 'c_preview', kind, name: '', price: 0, ...facesOut(),
     base: $('#mkBase').value, len: $('#mkLen').value, place: $('#mkPlace').value
   });
   function drawGrid() {
@@ -39,8 +54,10 @@ const Maker = (() => {
     const rows = rowsFor();
     if (rows === R && px.height === R * CELL) return;
     R = rows; px.width = N * CELL; px.height = R * CELL;
-    grid = Array(N * R).fill('');
+    faces = {}; side = 'grid'; grid = empty();
+    document.querySelectorAll('#mkSides button').forEach((b) => b.classList.toggle('on', b.dataset.side === 'grid'));
   }
+  const sidesVis = () => { $('#mkSides').hidden = kind === 'acc' && $('#mkPlace').value === 'glasses'; };
   function setKind(k) {
     kind = k;
     resize();
@@ -48,6 +65,7 @@ const Maker = (() => {
     $('#mkBaseRow').hidden = k === 'acc';
     $('#mkLenRow').hidden = k !== 'pants';
     $('#mkPlaceRow').hidden = k !== 'acc';
+    sidesVis();
     $('#mkBase').value = k === 'pants' ? '#3f6fb5' : '#f4781f';
     refresh();
   }
@@ -74,7 +92,8 @@ const Maker = (() => {
   $('#mkFill').onclick = () => { grid = Array(N * R).fill($('#mkColor').value); refresh(); };
   $('#mkClear').onclick = () => { grid = Array(N * R).fill(''); refresh(); };
   for (const id of ['#mkBase', '#mkLen']) $(id).oninput = refresh;
-  $('#mkPlace').oninput = () => { resize(); refresh(); };
+  $('#mkPlace').oninput = () => { resize(); sidesVis(); refresh(); };
+  document.querySelectorAll('#mkSides button').forEach((b) => b.onclick = () => setSide(b.dataset.side));
 
   // фото превращается в узор 16x16, который можно дорисовать
   $('#mkPhotoBtn').onclick = () => $('#mkPhoto').click();
@@ -114,7 +133,7 @@ const Maker = (() => {
     busy = true; updatePublish();
     try {
       const d = def();
-      const res = await api('/api/create', { kind, name, price, grid, base: d.base, len: d.len, place: d.place });
+      const res = await api('/api/create', { kind, name, price, grid: d.grid, back: d.back, left: d.left, right: d.right, base: d.base, len: d.len, place: d.place });
       $('#maker').hidden = true;
       onDone?.(res);
     } catch (e) { toast(e.message); }

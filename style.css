@@ -80,7 +80,9 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 .icon{width:60px;height:60px;border-radius:14px;background:var(--accent);display:grid;place-items:center;font-size:2rem}
 #mkView{width:100%;height:min(240px,32vh);background:var(--stage);border-radius:12px;display:block}
 #mkPx{width:min(320px,100%);height:auto;align-self:center;image-rendering:pixelated;touch-action:none;border:2px solid var(--line);border-radius:10px;cursor:crosshair}
-#mkKinds,.mkTools,#mkOpts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
+#mkKinds,#mkSides,.mkTools,#mkOpts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
+#mkSides{flex-wrap:nowrap;gap:5px;width:100%}
+#mkSides button{padding:8px 2px;font-size:13px;min-width:0}
 .mkTools button.on{background:var(--accent);color:#fff;border-color:var(--accent-dark)}
 .mkTools input[type=color]{width:46px;height:42px}
 .mkField{display:flex;flex-direction:column;gap:6px;text-align:left;font-weight:700}

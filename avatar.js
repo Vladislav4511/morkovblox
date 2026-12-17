@@ -152,6 +152,24 @@ function buildAvatar(a) {
       }
     }
   }
+  // то же самое, но на боковой плоскости (рисунок идёт вдоль z); flip — зеркально, чтобы с боку читалось слева направо
+  function pixZ(grid, x, cy, d, h, thick, extra, flip) {
+    if (!grid) return;
+    const N = 16, R = grid.length / N, cw = d / N, ch = h / R;
+    for (let r = 0; r < R; r++) {
+      let c = 0;
+      while (c < N) {
+        const col = grid[r * N + c];
+        if (!col) { c++; continue; }
+        let e = c;
+        while (e + 1 < N && grid[r * N + e + 1] === col) e++;
+        const mid = (c + e + 1) / 2;
+        box(x, cy + h / 2 - (r + 0.5) * ch, flip ? d / 2 - mid * cw : -d / 2 + mid * cw, thick, ch, (e - c + 1) * cw, col, extra);
+        c = e + 1;
+      }
+    }
+  }
+  const back = (m) => m && m.back ? { ...m, grid: m.back } : null;
   const madePants = a.pants && a.pants.startsWith('c_') ? designs[a.pants] : null;
   if (a.pants && (madePants || !a.pants.startsWith('c_'))) {
     const c = madePants ? madePants.base : colors[a.pants], long = madePants ? madePants.len === 'long' : a.pants === 'jeans';
@@ -161,6 +179,13 @@ function buildAvatar(a) {
       const top = 2.02, bottom = long ? 0.04 : 1.07, h = top - bottom;
       pix(madePants, 0, (top + bottom) / 2, 0.545, 2.06, h, 0.03, leg(-1), false, 0, 8);
       pix(madePants, 0, (top + bottom) / 2, 0.545, 2.06, h, 0.03, leg(1), false, 8, 16);
+      const bp = back(madePants);
+      if (bp) { // сзади: зеркально, поэтому левая половина рисунка у правой ноги
+        pix(bp, 0, (top + bottom) / 2, -0.545, 2.06, h, 0.03, leg(1), true, 0, 8);
+        pix(bp, 0, (top + bottom) / 2, -0.545, 2.06, h, 0.03, leg(-1), true, 8, 16);
+      }
+      pixZ(madePants.left, -1.045, (top + bottom) / 2, 1.06, h, 0.03, leg(-1), false);
+      pixZ(madePants.right, 1.045, (top + bottom) / 2, 1.06, h, 0.03, leg(1), true);
     }
   }
   const madeShirt = a.shirt && a.shirt.startsWith('c_') ? designs[a.shirt] : null;
@@ -172,7 +197,13 @@ function buildAvatar(a) {
       for (const y of [2.5, 3.05, 3.6]) box(0, y, 0, 2.11, 0.2, 1.11, '#ffffff');
       for (const s of [-1, 1]) box(s*1.53, 3.55, 0, 1.09, 0.2, 1.11, '#ffffff', arm(s));
     } else if (a.shirt.startsWith('c_')) {
-      if (madeShirt) pix(madeShirt, 0, 3, 0.555, 1.9, 1.9, 0.03);
+      if (madeShirt) {
+        pix(madeShirt, 0, 3, 0.555, 1.9, 1.9, 0.03);
+        const bs = back(madeShirt);
+        if (bs) pix(bs, 0, 3, -0.555, 1.9, 1.9, 0.03, undefined, true);
+        pixZ(madeShirt.left, -2.075, 3, 1.06, 2.0, 0.03, arm(-1), false);
+        pixZ(madeShirt.right, 2.075, 3, 1.06, 2.0, 0.03, arm(1), true);
+      }
     } else if (a.shirt === 'bear') {
       // свой мишка на груди
       box(0, 3.2, 0.56, 0.74, 0.58, 0.04, '#b9814a');
@@ -232,7 +263,13 @@ function buildAvatar(a) {
     } else if (madeAcc.place === 'hat') {
       // головной убор не висит в воздухе: нижний нарисованный ряд касается головы
       const h = 0.75, ch = h / rowsOf;
-      pix(madeAcc, 0, 5.27 - h / 2 + (last + 1) * ch, 0, 1.5, h, 1.5);
+      const cyH = 5.27 - h / 2 + (last + 1) * ch;
+      pix(madeAcc, 0, cyH, 0, 1.5, h, 1.5);
+      // свои рисунки сзади и по бокам лежат тонкими пластинами поверх
+      const ba = back(madeAcc);
+      if (ba) pix(ba, 0, cyH, -0.765, 1.5, h, 0.03, undefined, true);
+      pixZ(madeAcc.left, -0.765, cyH, 1.5, h, 0.03, undefined, false);
+      pixZ(madeAcc.right, 0.765, cyH, 1.5, h, 0.03, undefined, true);
     }
     // старые вещи («лицо», «спина») больше не показываются
     for (const part of out.slice(from)) part.head = true;
@@ -255,6 +292,7 @@ function createAvatarView(canvas) {
   new ResizeObserver(draw).observe(canvas);
   return {
     set(avatar) { boxes = buildAvatar(avatar); draw(); },
-    rotate(d) { yaw += d; draw(); }
+    rotate(d) { yaw += d; draw(); },
+    face(y) { yaw = y; draw(); }
   };
 }

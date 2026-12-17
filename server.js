@@ -81,7 +81,7 @@ const SHOP = { glasses: 15, bear: 4 };
 const MAKE_COST = 50, MAX_PRICE = 3000, GRID = 16, MAX_ITEMS = 300, MAX_PER_PLAYER = 20;
 let shopData = { items: {}, order: [] }; // order: сначала новые
 const customKind = (id) => (typeof id === 'string' ? shopData.items[id]?.kind : undefined);
-const pubItem = (i) => ({ id: i.id, kind: i.kind, name: i.name, price: i.price, owner: i.owner, base: i.base, len: i.len, place: i.place, grid: i.grid });
+const pubItem = (i) => ({ id: i.id, kind: i.kind, name: i.name, price: i.price, owner: i.owner, base: i.base, len: i.len, place: i.place, grid: i.grid, back: i.back, left: i.left, right: i.right });
 const designsOf = (av) => {
   const d = {};
   for (const id of [av.shirt, av.pants, av.acc]) if (id && shopData.items[id]) d[id] = pubItem(shopData.items[id]);
@@ -116,11 +116,17 @@ function cleanDesign(b) {
   const rows = b.kind !== 'acc' ? GRID : place === 'glasses' ? 6 : 8; // очки 16x6, головной убор 16x8, одежда 16x16
   const grid = b.grid;
   if (!Array.isArray(grid) || grid.length !== GRID * rows || !grid.every((c) => c === '' || isColor(c))) return { error: 'Рисунок не подходит' };
+  const extra = {};
+  for (const k of ['back', 'left', 'right']) {
+    if (b[k] == null || place === 'glasses') continue;
+    if (!Array.isArray(b[k]) || b[k].length !== GRID * rows || !b[k].every((c) => c === '' || isColor(c))) return { error: 'Рисунок не подходит' };
+    if (b[k].some(Boolean)) extra[k] = b[k].map((c) => c.toLowerCase());
+  }
   const filled = grid.filter(Boolean).length;
   if (b.kind === 'acc' && filled < 4) return { error: 'Нарисуй аксессуар' };
   return {
     def: {
-      kind: b.kind, name, price, grid: grid.map((c) => c.toLowerCase()),
+      kind: b.kind, name, price, grid: grid.map((c) => c.toLowerCase()), ...extra,
       base: isColor(b.base) ? b.base.toLowerCase() : '#ffffff',
       len: b.len === 'short' ? 'short' : 'long',
       place
