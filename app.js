@@ -355,7 +355,10 @@ $('#admBan').onclick = () => {
     admin('ban', { target: t }, (r) => `Забанен: ${r.nick}${r.id ? ' (ID ' + r.id + ')' : ''}`);
 };
 $('#admUnban').onclick = () => { const t = $('#admTarget').value.trim(); if (t) admin('unban', { target: t }, (r) => `Разбанен: ${r.nick}`); };
-$('#admReset').onclick = () => { if (confirm('Выкинуть всех игроков из игр?')) admin('reset', {}, (r) => `Выкинуто игроков: ${r.kicked}`); };
+$$('[data-reset]').forEach((b) => b.onclick = () => {
+  const room = b.dataset.reset, name = { obby: 'Обби', fish: 'Рыбалки', all: 'обоих плейсов' }[room];
+  if (confirm(`Выкинуть всех игроков из ${name}?`)) admin('reset', { room }, (r) => `Выкинуто игроков: ${r.kicked}`);
+});
 $('#admGive').onclick = () => {
   const t = $('#admTarget').value.trim(), n = Math.floor(Number($('#admAmount').value));
   if (!t) return ($('#admMsg').textContent = 'Впиши ID или ник игрока');

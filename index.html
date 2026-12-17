@@ -132,7 +132,12 @@
     </div>
     <label>Сколько морковок выдать <input id="admAmount" type="number" inputmode="numeric" min="1" step="1" placeholder="Например, 100"></label>
     <button type="button" id="admGive" class="big">🥕 Выдать морковки</button>
-    <button type="button" id="admReset" class="big ghost">Сбросить сервер (выкинуть всех)</button>
+    <p class="note">Сбросить сервер (всех выкинет без сообщений). Какой именно:</p>
+    <div class="tabs">
+      <button type="button" data-reset="obby">Обби</button>
+      <button type="button" data-reset="fish">Рыбалка</button>
+      <button type="button" data-reset="all">Оба</button>
+    </div>
     <p class="note">Вещь, которая не подходит, банится в магазине: у админа рядом с каждой вещью игроков есть кнопка 🚫.</p>
     <p id="admMsg" class="note"></p>
   </div>

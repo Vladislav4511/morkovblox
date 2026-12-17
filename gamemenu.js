@@ -97,10 +97,17 @@ const GameMenu = (() => {
     }
     function open() {
       sens.value = cfg.settings().sensitivity; sensOut.textContent = (+sens.value).toFixed(1);
+      clearTimeout(closing); closing = 0; el.classList.remove('gm-out');
       show('main'); el.hidden = false; renderPlayers();
       clearInterval(tick); tick = setInterval(renderPlayers, 1000);
     }
-    function close() { el.hidden = true; clearInterval(tick); }
+    let closing = 0;
+    function close() { // плавно гаснет
+      if (el.hidden || closing) return;
+      clearInterval(tick); el.classList.add('gm-out');
+      closing = setTimeout(() => { el.hidden = true; el.classList.remove('gm-out'); closing = 0; }, 260);
+    }
+    const hardClose = () => { clearTimeout(closing); closing = 0; el.classList.remove('gm-out'); el.hidden = true; clearInterval(tick); };
     el.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => show(b.dataset.t));
     sens.oninput = () => { cfg.settings().sensitivity = +sens.value; sensOut.textContent = (+sens.value).toFixed(1); cfg.onSettings(); };
 
@@ -143,8 +150,8 @@ const GameMenu = (() => {
       editreset() { layout = {}; apply(); pick(cfg.controls[0].sel); }
     };
     root.addEventListener('click', (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a && actions[a] && (el.contains(e.target) || bar.contains(e.target))) actions[a](); });
-    cfg.gear.onclick = () => { el.hidden ? open() : close(); };
-    return { open, close, isOpen: () => !el.hidden, hide() { close(); if (!bar.hidden) { root.classList.remove('gm-editing'); bar.hidden = true; } } };
+    cfg.gear.onclick = () => { (el.hidden || el.classList.contains('gm-out')) ? open() : close(); };
+    return { open, close, isOpen: () => !el.hidden && !closing, hide() { hardClose(); if (!bar.hidden) { root.classList.remove('gm-editing'); bar.hidden = true; } } };
   }
   return { mount, fmt };
 })();

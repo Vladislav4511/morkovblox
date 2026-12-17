@@ -346,8 +346,11 @@ async function api(req, res, url) {
       });
       return send(res, 200, { ok: true });
     }
-    if (url === '/api/admin/reset') { // тихо выкидывает всех из игр, без сообщений
-      const n = players.size; kick(() => true);
+    if (url === '/api/admin/reset') { // тихо выкидывает всех из выбранного плейса, без сообщений
+      const room = body.room === 'obby' || body.room === 'fish' ? body.room : null;
+      const n = [...players.values()].filter((o) => !o.bot && (!room || o.room === room)).length;
+      kick((o) => !room || o.room === room);
+      botsApi?.cooldown(room, 3 * 60_000); // боты тоже уходят и какое-то время не заходят
       return send(res, 200, { ok: true, kicked: n });
     }
     return send(res, 404, { error: 'Не найдено' });
@@ -452,8 +455,10 @@ function frame(opcode, payload) {
   return Buffer.concat([head, payload]);
 }
 const sendWs = (socket, data) => {
+  if (socket.fake) return;
   if (!socket.destroyed && socket.writableLength < 200_000) socket.write(frame(1, Buffer.from(JSON.stringify(data))));
 };
+const viewOf = (o) => ({ id: o.id, nick: o.nick, avatar: { ...o.avatar, designs: designsOf(o.avatar) }, state: o.state, ago: Date.now() - (o.joined || Date.now()) });
 const broadcast = (data, except, room) => { for (const [s, o] of players) if (s !== except && o.room === room) sendWs(s, data); };
 
 function drop(socket, code) {
@@ -558,12 +563,12 @@ async function onMessage(socket, m) {
   if (m.type !== 'join' || p || socket.joining) return;
   socket.joining = true;
   const session = await auth(m.token);
-  if (!session || socket.destroyed || players.size >= 40) return drop(socket, 4003);
+  if (!session || socket.destroyed || [...players.values()].filter((o) => !o.bot).length >= 40) return drop(socket, 4003);
   const { user, key } = session;
   for (const [other, o] of players) if (o.key === key) drop(other, 4001);
   const room = m.room === 'fish' ? 'fish' : 'obby';
   const me = { id: nextId++, joined: Date.now(), key, room, nick: user.nick, avatar: cleanAvatar(user.avatar, user.owned), state: cleanState(m.state) };
-  const view = (o) => ({ id: o.id, nick: o.nick, avatar: { ...o.avatar, designs: designsOf(o.avatar) }, state: o.state, ago: Date.now() - (o.joined || Date.now()) });
+  const view = viewOf;
   sendWs(socket, { type: 'welcome', id: me.id, now: Date.now(), fishing: fishView(user),
     players: [...players.values()].filter((o) => o.room === room).map(view) });
   broadcast({ type: 'join', player: view(me) }, null, room);
@@ -615,8 +620,10 @@ setInterval(() => {
   }
 }, 66).unref();
 
+let botsApi = null;
 store.get('meta').then((m) => { if (m?.ids) meta = m; }).catch((e) => console.warn('Список ID не загрузился:', e.message))
   .then(() => store.get('shop')).then((d) => { if (d?.items) shopData = d; }).catch((e) => console.warn('Магазин не загрузился:', e.message)).then(() => {
+  botsApi = require('./bots')({ players, newId: () => nextId++, viewOf, broadcast, drop, cleanAvatar, shopItems: () => shopData.items });
   server.listen(PORT, () => {
     console.log(`Морковьблокс запущен на порту ${PORT}, хранилище: ${store.name}`);
     if (process.env.RENDER && store.name === 'file')

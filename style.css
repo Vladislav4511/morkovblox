@@ -191,3 +191,6 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 @keyframes burstStar{0%{opacity:1;transform:translate(-50%,-50%) scale(.2) rotate(0)}60%{opacity:1}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(1.3) rotate(240deg)}}
 #fcatch.pop{animation:catchPop .45s cubic-bezier(.2,1.6,.4,1)}
 @keyframes catchPop{from{transform:translate(-50%,-50%) scale(.3);opacity:0}to{transform:translate(-50%,-50%) scale(1);opacity:1}}
+
+.gmenu.gm-out{animation:gmOut .26s ease-in forwards;pointer-events:none}
+@keyframes gmOut{from{opacity:1}to{opacity:0;transform:scale(1.03)}}
