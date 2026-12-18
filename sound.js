@@ -29,6 +29,9 @@ const Sound = (() => {
     common(a) { tone(a, 620, 0, 0.12, 'triangle', 0.2); tone(a, 830, 0.1, 0.2, 'triangle', 0.2); },
     // редкая: чуть лучше обычной, но рядом с ней: три ноты вверх и блеск
     rare(a) { tone(a, 620, 0, 0.12, 'triangle', 0.2); tone(a, 830, 0.1, 0.12, 'triangle', 0.2); tone(a, 1050, 0.2, 0.3, 'triangle', 0.2); tone(a, 1580, 0.32, 0.35, 'sine', 0.1); },
+    // чекпоинт: две весёлые ноты, новый уровень: три и звон
+    checkpoint(a) { tone(a, 784, 0, 0.14, 'triangle', 0.2); tone(a, 1175, 0.12, 0.3, 'triangle', 0.2); },
+    level(a) { tone(a, 523, 0, 0.14, 'triangle', 0.2); tone(a, 659, 0.12, 0.14, 'triangle', 0.2); tone(a, 784, 0.24, 0.14, 'triangle', 0.2); tone(a, 1047, 0.36, 0.5, 'triangle', 0.22); tone(a, 2093, 0.4, 0.3, 'sine', 0.06); },
     click(a) { tone(a, 500, 0, 0.06, 'square', 0.06); }
   };
   function play(name) {

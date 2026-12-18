@@ -69,7 +69,7 @@ function enter(u) {
   user = u;
   $('#auth').hidden = true;
   $('#game').hidden = false;
-  $('#who').textContent = user.nick;
+  $('#logoNick').textContent = user.nick;
   $('#myId').textContent = user.id ?? '…';
   $('#adminOpen').hidden = !user.admin;
   showCarrots(user.carrots);

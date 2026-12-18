@@ -1,5 +1,9 @@
 /* Боты: иногда заходят в плейсы по одному, гуляют и играют как люди, потом сами уходят.
    Видны в онлайне и в списке игроков (шестерёнка). Не заходят толпой: не чаще одного за раз. */
+const fs = require('fs'), path = require('path');
+// та же карта, что у игроков: боты видят движущиеся преграды и обходят их
+const Level = new Function(fs.readFileSync(path.join(__dirname, 'level.js'), 'utf8') + '\n;return Level;')();
+
 module.exports = function startBots({ players, newId, viewOf, broadcast, drop, cleanAvatar, shopItems }) {
   const rnd = (a, b) => a + Math.random() * (b - a);
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -7,11 +11,11 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
   const ROOMS = ['obby', 'fish'];
   const sleepUntil = { obby: 0, fish: 0 };
 
-  const FIRST = ['Кот', 'Лиса', 'Макс', 'Дима', 'Соня', 'Ника', 'Артём', 'Тигр', 'Зайка', 'Рыбак', 'Ёж', 'Саша', 'Влад', 'Лёва', 'Ксюша', 'Пиксель', 'Блок', 'Крош', 'Пират', 'Миша', 'Настя', 'Гоша', 'Рома', 'Алиса', 'Ваня', 'Кирилл', 'Лео', 'Тима', 'Даня', 'Яна', 'Fox', 'Nik', 'Max', 'Bobik', 'Alex', 'Cool', 'Mr'];
-  const TAIL = ['', '', '', '_pro', '2012', '_x', '07', '123', '_1', '2011', '_play', '99', 'YT', '_gg', '2010', '777'];
+  const FIRST = ['Кот', 'Лиса', 'Макс', 'Дима', 'Соня', 'Ника', 'Артём', 'Тигр', 'Зайка', 'Рыбак', 'Ёж', 'Саша', 'Влад', 'Лёва', 'Ксюша', 'Пиксель', 'Блок', 'Крош', 'Пират', 'Миша', 'Настя', 'Гоша', 'Рома', 'Алиса', 'Ваня', 'Кирилл', 'Тима', 'Даня', 'Яна', 'Бобик', 'Котик', 'Волк', 'Медвежонок', 'Ромашка', 'Чебурек', 'Снежок', 'Жора', 'Пончик', 'Арбуз', 'Лунтик'];
+  const TAIL = ['', '', '', '_про', '2012', '_икс', '07', '123', '_1', '2011', '_играет', '99', '_ГГ', '2010', '777', 'Топ', '228', '_мини', '2013', '_лайт'];
   const usedNames = new Set();
   const makeName = () => {
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 40; i++) {
       const n = (pick(FIRST) + pick(TAIL)).slice(0, 16);
       if (n.length >= 3 && !usedNames.has(n)) { usedNames.add(n); return n; }
     }
@@ -40,7 +44,7 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
   function fishBrain(b) {
     const s = b.state;
     b.t = 0; b.casts = 0; b.limit = Math.floor(rnd(2, 6)); b.side = chance(0.5) ? 1 : -1; b.tx = b.side * 1.5; b.tz = rnd(4, 30); b.phase = 'walk'; b.wait = 0;
-    s.x = rnd(-1, 1); s.z = 6; s.lv = Math.floor(rnd(1, 9)); s.rod = chance(0.1) ? 0 : 1;
+    s.x = rnd(-1, 1); s.z = 6; s.lv = Math.floor(rnd(1, 6)); b.rub = Math.floor(rnd(0, rodPrice(s.lv) * 0.8)); b.bag = 0; s.rod = chance(0.1) ? 0 : 1;
     const toward = (tx, tz) => { s.yaw = Math.atan2(tx - s.x, tz - s.z); };
     return (dt) => {
       b.t += dt; b.wait -= dt;
@@ -52,7 +56,10 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
           if (b.side === 0) { b.phase = 'shop'; b.wait = rnd(2, 5); s.yaw = Math.PI; } else { b.phase = 'face'; s.yaw = b.side * Math.PI / 2 + rnd(-0.3, 0.3); } }
         else { s.x += dx / d * step; s.z += dz / d * step; s.moving = true; toward(b.tx, b.tz);
           if (s.ground && chance(dt * 0.25)) { s.vy = 7.5; s.ground = false; } }
-      } else if (b.phase === 'shop' && b.wait <= 0) { b.phase = 'idle'; b.casts = 99; b.wait = 0.2;
+      } else if (b.phase === 'shop' && b.wait <= 0) { // продал улов и прокачал удочку, если хватило ₽
+        b.rub += b.bag; b.bag = 0;
+        while (s.lv < 15 && b.rub >= rodPrice(s.lv)) { b.rub -= rodPrice(s.lv); s.lv++; }
+        b.phase = 'idle'; b.casts = 0; b.limit = Math.floor(rnd(2, 6)); b.wait = 0.4; b.side = chance(0.5) ? 1 : -1; b.tx = b.side * 1.5; b.tz = rnd(5, 50); b.phase = 'walk';
       } else if (b.phase === 'face' && b.wait <= 0) {
         if (s.rod === 0) s.rod = 1;
         s.rod = 2; s.bite = false; s.cx = s.x + Math.sin(s.yaw) * rnd(3, 5); s.cz = s.z + Math.cos(s.yaw) * rnd(3, 5) ;
@@ -61,11 +68,12 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
         if (chance(0.15)) { s.rod = 1; b.phase = 'idle'; b.wait = rnd(1, 3); } // рыба не клюнула, смотал
         else { s.bite = true; b.phase = 'bite'; b.wait = rnd(0.5, 1.4); }
       } else if (b.phase === 'bite' && b.wait <= 0) {
-        s.bite = false; s.rod = 1; b.phase = 'idle'; b.wait = rnd(1.5, 4);
+        s.bite = false; s.rod = 1; b.phase = 'idle'; b.wait = rnd(1.5, 4); b.bag += rollCatch(s.lv);
       } else if (b.phase === 'idle' && b.wait <= 0) {
-        if (b.casts >= b.limit) {
+        const rich = s.lv < 15 && b.rub + b.bag >= rodPrice(s.lv); // хватает на прокачку: идёт к рыбаку
+        if (rich || b.casts >= b.limit) {
           b.casts = 0; b.limit = Math.floor(rnd(2, 6)); b.phase = 'walk'; b.side = chance(0.5) ? 1 : -1;
-          if (chance(0.25)) { b.tx = rnd(-0.8, 0.8); b.tz = 1.4; b.side = 0; } // к рыбаку в ларёк
+          if (rich || b.bag > 0 && chance(0.35)) { b.tx = rnd(-0.8, 0.8); b.tz = 1.4; b.side = 0; } // к рыбаку в ларёк
           else { b.tx = b.side * 1.5; b.tz = rnd(3, 55); }
         } else { b.phase = 'face'; b.wait = rnd(0.3, 1); s.yaw = b.side * Math.PI / 2 + rnd(-0.4, 0.4); }
       }
@@ -73,13 +81,61 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
   }
 
   /* ---------- Обби ---------- */
-  // те же блоки, что в level.js (x, высота верха, z)
-  const HOPS = [[0, 0, 8], [1.4, .3, 12], [0, .6, 16.2], [-1.6, .6, 20.4], [-1.6, 1.2, 24.4], [0, 1.5, 28.4], [1.8, 1.5, 32.6], [1.8, 2.1, 36.6], [.4, 2.4, 40.6], [-1.4, 2.1, 44.8], [-1.4, 2.7, 48.8], [0, 3, 52.8], [0, 3, 58.7]];
+  // маршрут по настоящей карте (level.js): 12 блоков, препятствия, озеро, горка, палка
+  const ROUTE = [];
+  const step = (m, x, y, z, extra = {}) => ROUTE.push({ m, x, y, z, ...extra });
+  [[0, 0, 8], [1.4, .3, 12], [0, .6, 16.2], [-1.6, .6, 20.4], [-1.6, 1.2, 24.4], [0, 1.5, 28.4], [1.8, 1.5, 32.6], [1.8, 2.1, 36.6], [.4, 2.4, 40.6], [-1.4, 2.1, 44.8], [-1.4, 2.7, 48.8], [0, 3, 52.8], [0, 3, 58.7]]
+    .forEach(([x, y, z], i, all) => step('hop', x, y, z, i === all.length - 1 ? { cp: true } : {}));
+  step('walk', 0, 3, 61.5);                       // 2 уровень: красные планки перепрыгивают
+  step('hop', 0, 3, 66.4); step('walk', 0, 3, 67.4); step('hop', 0, 3, 70.4);
+  step('walk', 1.8, 3, 71.2); step('walk', 1.8, 3, 73.8); step('walk', -1.8, 3, 74.6); step('walk', -1.8, 3, 76.6);
+  step('walk', 0, 3, 78.5, { cp: true });
+  step('walk', 2.4, 3, 80.4); step('walk', 2.4, 3, 83.3, { wait: 0.5 }); step('walk', -2.4, 3, 86.6, { wait: 0.5 }); step('walk', 2.4, 3, 90, { wait: 0.4 });
+  step('walk', 0, 3, 94, { cp: true });
+  step('walk', 0, 3, 97); step('hop', 0, 2, 99.5);   // 3 уровень: озеро
+  step('swim', 0, 2, 120.5); step('hop', 0, 3, 123.6, { cp: true });
+  step('walk', 0, 3, 127.3);                        // 4 уровень: горка
+  step('slide', 0, -9, 157.7);
+  step('walk', 0, -9, 160, { cp: true });          // 5 уровень: крутящаяся палка
+  step('walk', 2.5, -9, 163); step('walk', 2.5, -9, 171); step('walk', 0, -9, 174.4, { cp: true });
+  // 6 уровень: узкие дорожки, идут ровно по центру
+  step('walk', 0, -9, 185); step('walk', 5, -9, 185); step('walk', 5, -9, 195); step('walk', -3, -9, 195); step('walk', -3, -9, 205); step('walk', 0, -9, 208.4, { cp: true });
+  // 7 уровень: пять блоков над лавой
+  step('walk', 1.2, -9, 210.6);
+  [[1.2, 215.2], [-1.2, 219.8], [1.4, 224.4], [-1.0, 229], [1.0, 233.6]].forEach(([x, z]) => step('hop', x, -9, z, { lava: true, wait: 0.25 }));
+  step('hop', 0, -9, 238.4); step('walk', 0, -9, 248); step('walk', 0, -9, 251.6);
+  const CP0 = [0, 0, -1];
+
+  // препятствия: красные блоки, рыбки, крутящаяся палка — боты их пережидают
+  const HALF = 0.36, MARGIN = 0.2;
+  const hitBox = (x, y, z, bx) => Math.abs(x - bx.pos[0]) < HALF + MARGIN + bx.size[0] / 2 && Math.abs(z - bx.pos[2]) < HALF + MARGIN + bx.size[2] / 2
+    && y < bx.pos[1] + bx.size[1] / 2 && y + 1.8 > bx.pos[1] - bx.size[1] / 2;
+  function hazard(x, y, z, t) {
+    if (Level.moverBoxes(t).some((bx) => hitBox(x, y, z, bx)) || Level.fishBoxes(t).some((bx) => hitBox(x, y, z, bx))) return true;
+    const sp = Level.spinner, a = Level.spinnerAngle(t), dx = x - sp.x, dz = z - sp.z;
+    const along = dx * Math.cos(a) - dz * Math.sin(a), side = dx * Math.sin(a) + dz * Math.cos(a);
+    return Math.abs(along) < sp.length / 2 + 0.3 && Math.abs(side) < 0.25 + HALF * 0.8 + 0.25 && y < sp.y + 0.75 && y + 1.8 > sp.y + 0.25;
+  }
+  const place = (st, from, u) => [from[0] + (st.x - from[0]) * u, st.m === 'hop' ? from[1] + (st.y - from[1]) * u + 1.3 * 4 * u * (1 - u) : from[1] + (st.y - from[1]) * u, from[2] + (st.z - from[2]) * u];
+
   function obbyBrain(b) {
     const s = b.state;
     s.x = rnd(-1.5, 1.5); s.y = 0; s.z = rnd(-2, 2);
-    b.phase = 'warm'; b.wait = rnd(3, 14); b.idx = -1; b.from = [s.x, 0, s.z]; b.timeGoal = 0;
+    b.phase = 'warm'; b.wait = rnd(3, 12); b.idx = 0; b.cp = CP0; b.cpIdx = 0;
     const look = () => { s.yaw = rnd(-3, 3); };
+    const begin = () => {
+      const st = ROUTE[b.idx];
+      b.from = [s.x, s.y, s.z]; b.u = 0;
+      const d = Math.hypot(st.x - s.x, st.z - s.z) || 0.1;
+      const sp = st.m === 'swim' ? 3.8 : st.m === 'slide' ? 10 : st.m === 'hop' ? 5.5 : 5.4;
+      b.dur = Math.max(0.35, st.m === 'slide' ? Math.abs(st.z - s.z) / sp : d / sp);
+      s.yaw = Math.atan2(st.x - s.x, st.z - s.z);
+      // на 2+ уровнях иногда зевают и падают/разбиваются, тогда назад на чекпоинт
+      b.waited = 0;
+      b.fall = b.idx > 12 && st.m !== 'slide' && chance(st.lava ? 0.06 : st.z > 176 && st.z < 209 ? 0.05 : 0.035);
+      b.phase = 'step';
+    };
+    const respawn = (to) => { s.x = to[0] + rnd(-0.6, 0.6); s.y = to[1]; s.z = to[2]; s.vy = 0; s.ground = true; s.moving = false; };
     return (dt) => {
       b.wait -= dt;
       if (b.phase === 'warm') { // гуляет по стартовой площадке и прыгает
@@ -89,42 +145,63 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
           if (d <= st) { b.wander = null; s.moving = false; } else { s.x += dx / d * st; s.z += dz / d * st; s.moving = true; s.yaw = Math.atan2(dx, dz); }
         }
         if (b.wait <= 0) {
-          if (chance(0.55)) { b.phase = 'hop'; b.idx = 0; startHop(); }
+          if (chance(0.6)) begin();
           else { b.wander = [rnd(-3.5, 3.5), rnd(-3.5, 3.5)]; b.wait = rnd(1.5, 5); if (chance(0.5) && s.ground) { s.vy = 7.5; s.ground = false; } if (chance(.3)) look(); }
         }
       } else if (b.phase === 'pause') {
         s.moving = false;
-        if (b.wait <= 0) { b.phase = 'hop'; startHop(); }
-      } else if (b.phase === 'hop') {
+        if (b.wait <= 0) begin();
+      } else if (b.phase === 'step') {
+        const st = ROUTE[b.idx];
+        if (b.idx > 12 && !b.fall && st.m !== 'slide' && st.m !== 'swim') { // смотрим на полсекунды вперёд
+          const t = Date.now() / 1000;
+          let blocked = false;
+          for (const d of [0, 0.12, 0.25, 0.4, 0.55]) {
+            const p = place(st, b.from, Math.min(1, b.u + d / b.dur));
+            if (hazard(p[0], p[1], p[2], t + d)) { blocked = true; break; }
+          }
+          if (blocked && (b.waited += dt) < 8) { s.moving = false; return; }
+        }
         b.u += dt / b.dur;
         const u = Math.min(1, b.u);
-        s.x = b.from[0] + (b.to[0] - b.from[0]) * u; s.z = b.from[2] + (b.to[2] - b.from[2]) * u;
-        s.y = b.from[1] + (b.to[1] - b.from[1]) * u + 1.3 * 4 * u * (1 - u);
-        s.vy = 4 * 1.3 * (1 - 2 * u) * 2; s.moving = true; s.ground = false;
-        if (b.fall && u > 0.55) { b.phase = 'fall'; b.fv = 0; }
+        s.x = b.from[0] + (st.x - b.from[0]) * u; s.z = b.from[2] + (st.z - b.from[2]) * u;
+        const baseY = b.from[1] + (st.y - b.from[1]) * u;
+        if (st.m === 'hop') { s.y = baseY + 1.3 * 4 * u * (1 - u); s.vy = 10.4 * (1 - 2 * u); s.ground = false; }
+        else if (st.m === 'swim') { s.y = st.y + Math.sin(b.u * 9) * 0.05; s.vy = 0; s.ground = false; }
+        else { s.y = baseY; s.vy = 0; s.ground = true; }
+        s.moving = true;
+        if (b.fall && u > 0.5) { b.phase = 'fall'; b.fv = 0; }
         else if (u >= 1) {
-          s.y = b.to[1]; s.vy = 0; s.ground = true; s.moving = false; b.from = b.to;
-          if (b.idx >= HOPS.length - 1) { b.phase = 'top'; b.wait = rnd(4, 12); }
-          else { b.idx++; b.phase = 'pause'; b.wait = rnd(0.2, 1.4); if (chance(0.15)) look(); }
+          s.y = st.y; s.ground = st.m !== 'swim'; s.vy = 0; s.moving = false;
+          if (st.cp) { b.cp = [st.x, st.y, st.z - 0.5]; }
+          b.idx++;
+          if (b.idx >= ROUTE.length) { b.phase = 'win'; b.wait = rnd(3, 6); s.moving = false; }
+          else { b.phase = 'pause'; b.wait = (st.wait ?? 0) + rnd(0.05, ROUTE[b.idx].m === 'hop' ? 1.2 : 0.35); if (chance(0.06)) look(); }
         }
       } else if (b.phase === 'fall') {
         b.fv += 25 * dt; s.y -= b.fv * dt; s.vy = -b.fv; s.ground = false;
-        if (s.y < -9) { // упал: снова на старт
-          s.x = rnd(-1, 1); s.z = -1; s.y = 0; s.vy = 0; s.ground = true; s.moving = false;
-          b.phase = 'warm'; b.wait = rnd(2, 6); b.idx = -1; b.from = [s.x, 0, s.z]; b.wander = null;
+        if (s.y < b.cp[1] - 9) { // вернулся на последний чекпоинт
+          respawn(b.cp); b.phase = 'pause'; b.wait = rnd(0.8, 2.5);
+          // шаг, с которого продолжить: ближайший после чекпоинта
+          while (b.idx > 0 && !(ROUTE[b.idx - 1].cp)) b.idx--;
+          if (b.cp === CP0) b.idx = 0;
         }
-      } else if (b.phase === 'top') { // добрался до жёлтой площадки
-        s.moving = false; if (chance(dt * 0.4)) look();
-        if (b.wait <= 0) b.leaveSoon = true;
+      } else if (b.phase === 'win') { // прошёл всё: радуется
+        if (s.ground && chance(dt * 1.2)) { s.vy = 8; s.ground = false; }
+        if (!s.ground) { s.vy -= 24 * dt; s.y += s.vy * dt; if (s.y <= -9) { s.y = -9; s.vy = 0; s.ground = true; } }
+        if (b.wait <= 0) { if (chance(0.5)) b.leaveSoon = true; else { respawn(CP0); b.cp = CP0; b.idx = 0; b.phase = 'warm'; b.wait = rnd(3, 8); } }
       }
     };
-    function startHop() {
-      b.to = HOPS[b.idx]; b.u = 0;
-      const d = Math.hypot(b.to[0] - s.x, b.to[2] - s.z);
-      b.dur = Math.max(0.5, d / 5.5); b.from = [s.x, s.y, s.z];
-      s.yaw = Math.atan2(b.to[0] - s.x, b.to[2] - s.z);
-      b.fall = chance(0.07); // иногда промахивается и падает
-    }
+  }
+
+  /* ---------- Рыбалка: рыбки продаются, удочка прокачивается ---------- */
+  const rodPrice = (lv) => 50 * 2 ** (lv - 1);
+  function rollCatch(lv) {
+    const r = Math.random(), yellow = Math.min(0.2, 0.012 + 0.012 * lv);
+    if (r < yellow) return 230;
+    if (r < yellow + 0.1) return pick([0, 3]); // мусор
+    const q = Math.random();
+    return q < 0.5 ? 25 : q < 0.82 ? 60 : 120;
   }
 
   /* ---------- Вход и выход ---------- */

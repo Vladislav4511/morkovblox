@@ -27,14 +27,13 @@
 
 <div id="game" hidden>
   <header>
-    <span class="logo small"><i></i>Морковь<b>блокс</b></span>
+    <span class="logo small"><span class="lg"><i></i>Морковь<b>блокс</b></span><em id="logoNick"></em></span>
     <nav>
       <button data-page="home">Главная</button>
       <button data-page="catalog">Каталог</button>
       <button data-page="settings">Настройки</button>
     </nav>
     <span id="wallet" title="Морковки">🥕 <b id="carrots">0</b></span>
-    <span id="who"></span>
   </header>
 
   <main id="home" class="page">
@@ -92,7 +91,7 @@
     <button type="button" class="close" data-close="gamepage" aria-label="Закрыть">✕</button>
     <span class="art big-art" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
     <div class="title"><span class="icon" aria-hidden="true">🏃</span><h2>Обби</h2></div>
-    <p>5 уровней: прыжки по блокам, красные препятствия, озеро с рыбками, горка и крутящаяся палка. Пройди всё и получи 🥕 морковку.</p>
+    <p>7 уровней: прыжки по блокам, красные препятствия, озеро с рыбками, горка, крутящаяся палка, узкие балки и лава. Пройди всё и получи 🥕 морковку.</p>
     <p class="online" data-game="obby">…</p>
     <button type="button" class="big" id="playObby">▶ Играть</button>
   </div>
@@ -189,7 +188,7 @@
   <canvas id="world"></canvas>
   <div id="tags"></div>
   <button type="button" id="gear" aria-label="Настройки игры">⚙️</button>
-  <div id="hud"><b id="level"></b><span id="note" role="status"></span></div>
+  <div id="hud"><div id="lvbar"><i id="lvfill"></i></div><b id="lvtext">Уровень 1</b><span id="note" role="status"></span></div>
   <div id="win" class="card over" hidden>
     <h2>🎉 Ты победил!</h2>
     <p id="reward"></p>

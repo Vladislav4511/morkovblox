@@ -294,6 +294,20 @@ const Fishing = (() => {
     if (me.rod === 2 && me.moving) { me.moving = false; return updateContext(); }
     if (walkable(me.x + vx * dt, me.z)) me.x += vx * dt;
     if (walkable(me.x, me.z + vz * dt)) me.z += vz * dt;
+    // сквозь других игроков и ботов пройти нельзя
+    {
+      const px = me.x, pz = me.z;
+      for (const o of others.values()) {
+        if (Math.abs(me.y - o.y) >= 1.6) continue;
+        let dx = me.x - o.x, dz = me.z - o.z, d = Math.hypot(dx, dz);
+        const min = HALF * 2;
+        if (d >= min) continue;
+        if (d < 0.001) { dx = 1; dz = 0; d = 1; }
+        const k = Math.min(min - d, 0.3) / d;
+        me.x += dx * k; me.z += dz * k;
+      }
+      if (!walkable(me.x, me.z)) { me.x = px; me.z = pz; }
+    }
     updateContext();
   }
 

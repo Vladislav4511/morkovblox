@@ -473,7 +473,7 @@ const cleanState = (s) => ({ x: num(s?.x), y: num(s?.y), z: num(s?.z), yaw: num(
   lv: Math.max(1, Math.min(15, Math.round(num(s?.lv)) || 1)), rod: [0, 1, 2].includes(s?.rod) ? s.rod : 0, bite: s?.bite === true, cx: num(s?.cx), cz: num(s?.cz) });
 
 // морковка даётся, только если уровни пройдены по порядку
-const STAGES = [55, 92, 121, 157, 172]; // докуда надо дойти по оси z
+const STAGES = [55, 92, 121, 157, 172, 206.5, 250]; // докуда надо дойти по оси z
 const MIN_RUN = 25_000; // быстрее пройти невозможно
 const progress = new Map(); // аккаунт -> { stage, start }
 function track(p, state) {

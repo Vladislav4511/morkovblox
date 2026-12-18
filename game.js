@@ -11,7 +11,21 @@ const Obby = (() => {
   let jumpHeld = false, look = null;
   const now = () => (Date.now() + timeShift) / 1000; // общее время, чтобы препятствия совпадали у всех
 
-  function hud() { $('#level').textContent = `Уровень ${Level.checkpoints[cp].level} из 5`; }
+  // полоска пути: зелёная часть растёт с каждым пройденным участком
+  const LEVEL_Z = [0, 55, 92, 121, 157, 172, 206.5, 250];
+  function progress() {
+    let i = LEVEL_Z.findIndex((z, k) => k > 0 && me.z < z); if (i < 0) i = LEVEL_Z.length - 1;
+    const lo = LEVEL_Z[i - 1], hi = LEVEL_Z[i];
+    const v = (i - 1 + Math.max(0, Math.min(1, (me.z - lo) / (hi - lo)))) / (LEVEL_Z.length - 1);
+    return won ? 1 : v;
+  }
+  let lastPct = -1, lastLvl = 0;
+  function hud() {
+    const pct = Math.round(progress() * 100);
+    if (pct !== lastPct) { lastPct = pct; $('#lvfill').style.width = pct + '%'; }
+    const lvl = Level.checkpoints[cp]?.level ?? 1;
+    if (lvl !== lastLvl) { lastLvl = lvl; $('#lvtext').textContent = 'Уровень ' + lvl; }
+  }
   function note(text) {
     $('#note').textContent = text;
     clearTimeout(noteTimer);
@@ -74,6 +88,16 @@ const Obby = (() => {
       me[axis] += delta;
       for (const b of Level.solids) if (hit(b)) me[axis] = b.pos[i] - Math.sign(delta) * (b.size[i]/2 + HALF);
     }
+    // сквозь других игроков и ботов пройти нельзя: выталкиваем в сторону
+    for (const o of others.values()) {
+      if (Math.abs(me.y - o.y) >= HEIGHT * 0.9) continue;
+      let dx = me.x - o.x, dz = me.z - o.z, d = Math.hypot(dx, dz);
+      const min = HALF * 2;
+      if (d >= min) continue;
+      if (d < 0.001) { dx = 1; dz = 0; d = 1; }
+      const k = Math.min(min - d, 0.3) / d;
+      me.x += dx * k; me.z += dz * k;
+    }
     const prevY = me.y;
     me.y += me.vy * dt;
     me.ground = false;
@@ -105,6 +129,7 @@ const Obby = (() => {
     if (Level.still.some(hit) || Level.moverBoxes(t).some(hit)) return die('Задел препятствие!');
     if (Level.fishBoxes(t).some(hit)) return die('Тебя задела рыбка!');
     if (spinnerHit(t)) return die('Сбила палка!');
+    { const lv = Level.lava; if (Math.abs(me.x) < lv.x && me.z > lv.z0 && me.z < lv.z1 && me.y < lv.y) return die('Лава!'); }
     if (me.y < Math.min(Level.checkpoints[cp].y, Level.checkpoints[cp + 1]?.y ?? 0) - 9) return die('Упал!');
 
     // чекпоинты открываются по порядку
@@ -112,13 +137,14 @@ const Obby = (() => {
     if (next && me.ground && !me.slide && me.z >= next.z - 2 && me.y > next.y - 0.2) {
       const newLevel = next.level !== Level.checkpoints[cp].level;
       cp++; hud();
-      note(newLevel ? `Уровень ${next.level}! Чекпоинт сохранён` : 'Чекпоинт!');
+      Sound.play(newLevel ? 'level' : 'checkpoint');
     }
+    hud();
     if (!won && cp === Level.checkpoints.length - 1 && me.ground && me.z >= Level.finishZ) win();
   }
 
   function win() {
-    won = true;
+    won = true; hud();
     $('#reward').textContent = 'Начисляю морковку…';
     $('#win').hidden = false;
     sendWs({ type: 'win', state: state() });
@@ -351,5 +377,5 @@ const Obby = (() => {
     clearTimeout(loadTimer); disconnect(); close();
   }
 
-  return { start, stop, debug: () => ({ me, keys, others, won, cp, camYaw, now: now() }) };
+  return { start, stop, debug: () => ({ me, keys, others, won, cp, camYaw, now: now(), setCp: (n) => { cp = n; } }) };
 })();
