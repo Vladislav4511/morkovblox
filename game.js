@@ -200,7 +200,6 @@ const Obby = (() => {
       p.yaw += Math.atan2(Math.sin(to.yaw - p.yaw), Math.cos(to.yaw - p.yaw)) * k;
       animate(p.pose, dt, to);
       // того, кто стоит прямо в тебе, не рисуем, чтобы не закрывал весь экран
-      if (Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) < 0.8) { p.tag.hidden = true; continue; }
       r.avatar(p.boxes, p.x, p.y + p.pose.bob, p.z, p.yaw, SCALE, p.pose);
       tagFor(p, project);
     }

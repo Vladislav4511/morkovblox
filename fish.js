@@ -266,7 +266,6 @@ const Fishing = (() => {
       animate(p.pose, dt, to);
       if (to.rod > 0) p.pose.ra = -0.9;
       if (to.rod === 2) bobber(to.cx, to.cz, to.bite, t);
-      if (Math.hypot(p.x - me.x, p.z - me.z) < 0.8) { p.tag.hidden = true; continue; }
       r.avatar(p.boxes, p.x, p.y, p.z, p.yaw, SCALE, p.pose);
       if (to.rod > 0) r.avatar(rodFor(to.lv), p.x, p.y, p.z, p.yaw, SCALE, p.pose);
       tagFor(p.tag, p.x, 2.35, p.z, project, dist(p) < NAME_DISTANCE);

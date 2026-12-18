@@ -21,19 +21,25 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
     }
     return 'Игрок' + Math.floor(rnd(100, 9999));
   };
-  const SKIN = ['#f2b880', '#e0a77a', '#c98f62', '#f5cfa0', '#8d5a3b', '#f7d6b8'];
-  const TOP = ['#8e6cc9', '#2f6fb0', '#e8505b', '#2fa36b', '#f4781f', '#4a4a55', '#f2c01e', '#d9549f'];
-  const LEG = ['#5b6475', '#3b4f7a', '#2b2b33', '#6b4f36'];
+  const hsl = (h, s, l) => {
+    s /= 100; l /= 100; const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+    return '#' + [f(0), f(8), f(4)].map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+  };
+  const SKIN = ['#f2b880', '#e0a77a', '#c98f62', '#f5cfa0', '#8d5a3b', '#f7d6b8', '#fde0c5', '#b87a50', '#6b4429', '#ffe0bd'];
+  const bright = () => hsl(rnd(0, 360), rnd(45, 90), rnd(35, 62));
+  const FUN = ['#7ee081', '#6fd0ff', '#ff9ecb', '#ffd23f', '#c7a6ff', '#ffffff', '#222222']; // иногда необычные тела
   function makeAvatar() {
-    const skin = pick(SKIN);
+    const skin = pick(SKIN), odd = chance(0.12);
+    const head = odd ? pick(FUN) : skin;
     const a = {
-      skin: { head: skin, torso: pick(TOP), arms: skin, legs: pick(LEG) },
-      shirt: pick([null, null, 'carrot', 'stripes', 'bear']), pants: pick([null, 'jeans', 'shorts']),
-      hat: chance(0.12), glasses: chance(0.1)
+      skin: { head, torso: bright(), arms: chance(0.7) ? head : bright(), legs: chance(0.5) ? hsl(rnd(200, 260), rnd(15, 45), rnd(18, 45)) : bright() },
+      shirt: pick([null, null, 'carrot', 'stripes', 'bear']), pants: pick([null, null, 'jeans', 'shorts']),
+      hat: chance(0.3), glasses: chance(0.12),
+      colors: { carrot: bright(), stripes: bright(), jeans: hsl(rnd(200, 235), rnd(35, 70), rnd(28, 50)), shorts: hsl(rnd(20, 50), rnd(25, 60), rnd(30, 55)), ushanka: hsl(rnd(0, 360), rnd(25, 70), rnd(25, 55)), glasses: bright() }
     };
     // иногда боты носят настоящие вещи из магазина
     const items = Object.values(shopItems());
-    if (items.length && chance(0.35)) {
+    if (items.length && chance(0.1)) {
       const it = pick(items);
       if (it.kind === 'shirt') a.shirt = it.id; else if (it.kind === 'pants') a.pants = it.id; else a.acc = it.id;
     }
@@ -90,14 +96,14 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
   step('hop', 0, 3, 66.4); step('walk', 0, 3, 67.4); step('hop', 0, 3, 70.4);
   step('walk', 1.8, 3, 71.2); step('walk', 1.8, 3, 73.8); step('walk', -1.8, 3, 74.6); step('walk', -1.8, 3, 76.6);
   step('walk', 0, 3, 78.5, { cp: true });
-  step('walk', 2.4, 3, 80.4); step('walk', 2.4, 3, 83.3, { wait: 0.5 }); step('walk', -2.4, 3, 86.6, { wait: 0.5 }); step('walk', 2.4, 3, 90, { wait: 0.4 });
+  step('walk', 2.4, 3, 80.4); step('walk', 2.4, 3, 83.3, { wait: 0.3 }); step('walk', 2.4, 3, 86.7); step('walk', -2.4, 3, 86.7, { wait: 0.3 }); step('walk', -2.4, 3, 90.2);
   step('walk', 0, 3, 94, { cp: true });
   step('walk', 0, 3, 97); step('hop', 0, 2, 99.5);   // 3 уровень: озеро
   step('swim', 0, 2, 120.5); step('hop', 0, 3, 123.6, { cp: true });
   step('walk', 0, 3, 127.3);                        // 4 уровень: горка
   step('slide', 0, -9, 157.7);
   step('walk', 0, -9, 160, { cp: true });          // 5 уровень: крутящаяся палка
-  step('walk', 2.5, -9, 163); step('walk', 2.5, -9, 171); step('walk', 0, -9, 174.4, { cp: true });
+  step('walk', 2.5, -9, 163); step('hop', 2.5, -9, 174.2); step('walk', 0, -9, 174.4, { cp: true });
   // 6 уровень: узкие дорожки, идут ровно по центру
   step('walk', 0, -9, 185); step('walk', 5, -9, 185); step('walk', 5, -9, 195); step('walk', -3, -9, 195); step('walk', -3, -9, 205); step('walk', 0, -9, 208.4, { cp: true });
   // 7 уровень: пять блоков над лавой
@@ -118,6 +124,21 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
   }
   const place = (st, from, u) => [from[0] + (st.x - from[0]) * u, st.m === 'hop' ? from[1] + (st.y - from[1]) * u + 1.3 * 4 * u * (1 - u) : from[1] + (st.y - from[1]) * u, from[2] + (st.z - from[2]) * u];
 
+  // ищем момент, когда весь шаг пройдёт без столкновений (стены, рыбки, палка)
+  function plan(st, from, dur) {
+    const t0 = Date.now() / 1000;
+    for (let delay = 0; delay <= 30; delay += 0.15) {
+      if (delay > 0 && hazard(from[0], from[1], from[2], t0 + delay - 0.15)) return -1; // даже стоять на месте нельзя
+      let ok = true;
+      for (let u = 0; u <= 1.001; u += 0.06 / dur) {
+        const p = place(st, from, Math.min(1, u));
+        if (hazard(p[0], p[1], p[2], t0 + delay + u * dur)) { ok = false; break; }
+      }
+      if (ok) return delay + 0.1;
+    }
+    return -1;
+  }
+
   function obbyBrain(b) {
     const s = b.state;
     s.x = rnd(-1.5, 1.5); s.y = 0; s.z = rnd(-2, 2);
@@ -131,8 +152,14 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
       b.dur = Math.max(0.35, st.m === 'slide' ? Math.abs(st.z - s.z) / sp : d / sp);
       s.yaw = Math.atan2(st.x - s.x, st.z - s.z);
       // на 2+ уровнях иногда зевают и падают/разбиваются, тогда назад на чекпоинт
-      b.waited = 0;
-      b.fall = b.idx > 12 && st.m !== 'slide' && chance(st.lava ? 0.06 : st.z > 176 && st.z < 209 ? 0.05 : 0.035);
+      b.hold = 0; b.fall = false;
+      if (b.idx > 12 && st.m !== 'slide') { // с 2 уровня могут ошибиться: люди же не идеальны
+        b.fall = chance(st.lava ? 0.12 : st.z > 176 && st.z < 209 ? 0.1 : st.m === 'hop' ? 0.07 : 0.05);
+        if (!b.fall) {
+          const h = plan(st, b.from, b.dur);
+          if (h < 0) { b.tries = (b.tries || 0) + 1; if (b.tries < 25) { b.phase = 'pause'; b.wait = 1.2; return; } b.fall = true; } else { b.hold = h; b.tries = 0; }
+        }
+      } else if (b.idx <= 12 && st.m === 'hop') b.fall = chance(0.03);
       b.phase = 'step';
     };
     const respawn = (to) => { s.x = to[0] + rnd(-0.6, 0.6); s.y = to[1]; s.z = to[2]; s.vy = 0; s.ground = true; s.moving = false; };
@@ -153,15 +180,7 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
         if (b.wait <= 0) begin();
       } else if (b.phase === 'step') {
         const st = ROUTE[b.idx];
-        if (b.idx > 12 && !b.fall && st.m !== 'slide' && st.m !== 'swim') { // смотрим на полсекунды вперёд
-          const t = Date.now() / 1000;
-          let blocked = false;
-          for (const d of [0, 0.12, 0.25, 0.4, 0.55]) {
-            const p = place(st, b.from, Math.min(1, b.u + d / b.dur));
-            if (hazard(p[0], p[1], p[2], t + d)) { blocked = true; break; }
-          }
-          if (blocked && (b.waited += dt) < 8) { s.moving = false; return; }
-        }
+        if (b.hold > 0) { b.hold -= dt; s.moving = false; return; }
         b.u += dt / b.dur;
         const u = Math.min(1, b.u);
         s.x = b.from[0] + (st.x - b.from[0]) * u; s.z = b.from[2] + (st.z - b.from[2]) * u;
@@ -170,7 +189,7 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
         else if (st.m === 'swim') { s.y = st.y + Math.sin(b.u * 9) * 0.05; s.vy = 0; s.ground = false; }
         else { s.y = baseY; s.vy = 0; s.ground = true; }
         s.moving = true;
-        if (b.fall && u > 0.5) { b.phase = 'fall'; b.fv = 0; }
+        if (b.fall && u > 0.5) { b.phase = 'fall'; b.fv = 0; b.slip = 0.3; b.sdir = (s.x >= 0 ? 1 : -1) * (chance(0.5) ? 1 : -1); b.dx = b.sdir * 3.8; }
         else if (u >= 1) {
           s.y = st.y; s.ground = st.m !== 'swim'; s.vy = 0; s.moving = false;
           if (st.cp) { b.cp = [st.x, st.y, st.z - 0.5]; }
@@ -179,7 +198,9 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
           else { b.phase = 'pause'; b.wait = (st.wait ?? 0) + rnd(0.05, ROUTE[b.idx].m === 'hop' ? 1.2 : 0.35); if (chance(0.06)) look(); }
         }
       } else if (b.phase === 'fall') {
-        b.fv += 25 * dt; s.y -= b.fv * dt; s.vy = -b.fv; s.ground = false;
+        s.x += (b.dx || 0) * dt; s.ground = false; s.moving = true;
+        if ((b.slip -= dt) > 0) { s.vy = 0; return; } // сначала соскальзывает с края
+        b.fv += 25 * dt; s.y -= b.fv * dt; s.vy = -b.fv;
         if (s.y < b.cp[1] - 9) { // вернулся на последний чекпоинт
           respawn(b.cp); b.phase = 'pause'; b.wait = rnd(0.8, 2.5);
           // шаг, с которого продолжить: ближайший после чекпоинта
@@ -213,7 +234,7 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
     const nick = makeName();
     const b = { id: newId(), joined: Date.now(), key: 'bot:' + nick, room, nick, avatar, bot: true, dirty: true, socket,
       state: { x: 0, y: 0, z: 0, yaw: 0, vy: 0, moving: false, ground: true, lv: 1, rod: 0, bite: false, cx: 0, cz: 0 },
-      leaveAt: Date.now() + rnd(2, 11) * 60_000 };
+      leaveAt: Date.now() + rnd(2, 14) * 60_000 };
     b.tick = room === 'fish' ? fishBrain(b) : obbyBrain(b);
     players.set(socket, b); bots.add(b);
     broadcast({ type: 'join', player: viewOf(b) }, socket, room);
@@ -223,11 +244,11 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
     if (players.get(b.socket) === b) drop(b.socket);
   }
 
-  // сколько ботов хотим в комнате сейчас: от 1 до 15, медленно меняется
-  const want = { obby: 1 + Math.floor(rnd(0, 5)), fish: 1 + Math.floor(rnd(0, 5)) };
+  // сколько ботов хотим в комнате сейчас: от 0 (редко) до 30
+  const want = { obby: Math.floor(rnd(4, 18)), fish: Math.floor(rnd(4, 18)) };
   setInterval(() => {
-    for (const r of ROOMS) want[r] = Math.max(1, Math.min(15, want[r] + pick([-2, -1, -1, 0, 1, 1, 2, 3])));
-  }, 4 * 60_000).unref();
+    for (const r of ROOMS) want[r] = chance(0.05) ? 0 : Math.max(1, Math.min(30, want[r] + pick([-4, -2, -1, 0, 1, 2, 3, 5, 6])));
+  }, 90_000).unref();
 
   const nextJoin = { obby: Date.now() + rnd(2, 20) * 1000, fish: Date.now() + rnd(8, 40) * 1000 };
   setInterval(() => {
@@ -239,8 +260,8 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
     for (const r of ROOMS) {
       const mine = [...bots].filter((b) => b.room === r).length;
       if (now < sleepUntil[r] || now < nextJoin[r]) continue;
-      if (mine < want[r] && countIn(r) < 36) join(r);
-      nextJoin[r] = now + rnd(12, 70) * 1000; // заходят по одному, не толпой
+      if (mine < want[r] && countIn(r) < 45) join(r);
+      nextJoin[r] = now + rnd(6, 40) * 1000; // заходят по одному, не толпой
     }
   }, 1000).unref();
 
