@@ -224,3 +224,6 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 .art.pond i:nth-child(3){left:24%;bottom:10%;width:17%;height:16px;border-radius:50% 40% 40% 50%;background:#ffd23f;box-shadow:inset 0 -5px 0 #0002}
 .art.pond i:nth-child(2)::after,.art.pond i:nth-child(3)::after{content:"";position:absolute;right:-6px;top:3px;border:6px solid transparent;border-left:0;border-right:9px solid currentColor;opacity:.9}
 .art.pond i:nth-child(2){color:#ff8a2b}.art.pond i:nth-child(3){color:#ffd23f}
+
+.evwrap{display:flex;flex-direction:column;gap:4px}
+.evtimer{font-weight:800;color:var(--accent-dark);padding-left:4px}

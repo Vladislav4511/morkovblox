@@ -120,7 +120,9 @@ const ITEMS = [
   { slot: 'pants', id: 'shorts', name: '🩳 Шорты' },
   { slot: 'hat', id: 'ushanka', name: '🧢 Шапка-ушанка' },
   { slot: 'glasses', id: 'glasses', name: '😎 Читерские очки', shop: true },
-  { slot: 'shirt', id: 'bear', name: '🐻 Чёрная футболка с мишкой', shop: true }
+  { slot: 'shirt', id: 'bear', name: '🐻 Чёрная футболка с мишкой', shop: true },
+  { slot: 'shirt', id: 'bee', name: '🐝 Футболка пчелки', shop: true },
+  { slot: 'pants', id: 'bee', name: '🐝 Штаны пчелки', shop: true }
 ];
 const PARTS = { head: 'Голова', torso: 'Туловище', arms: 'Руки', legs: 'Ноги' };
 
@@ -161,6 +163,7 @@ function renderCatalog() {
       else a[it.slot] = worn(it) ? null : it.id;
       renderCatalog(); changed();
     };
+    if (it.id === 'bee') { row.append(btn); return row; }
     if (it.id === 'bear') { a.colors.bear = '#161616'; row.append(btn); return row; } // мишку перекрасить нельзя
     if (it.custom) { row.append(btn); return row; } // вещи игроков не перекрашиваются
     const picker = colorInput(a.colors[it.id], 'Цвет: ' + it.name, (v) => a.colors[it.id] = v);
@@ -206,7 +209,7 @@ const asShopItem = (d) => ({
 const preview = (item) => shopView?.set(av(item.preview, item.designs));
 function showShop() {
   showCarrots(user.carrots);
-  const all = [...SHOP_ITEMS, ...community.map(asShopItem)];
+  const all = [...(eventItem() ? [eventItem()] : []), ...SHOP_ITEMS, ...community.map(asShopItem)];
   $('#shopItems').replaceChildren(...all.map((item) => {
     const row = document.createElement('div'); row.className = 'row';
     const name = document.createElement('button');
@@ -219,6 +222,7 @@ function showShop() {
     buy.disabled = owned;
     buy.onclick = () => buyItem(item);
     row.append(name, buy);
+    if (item.timer) { const w = document.createElement('div'); const t = document.createElement('small'); t.className = 'evtimer'; w.className = 'evwrap'; w.append(row, t); tickTimer(); return w; }
     if (user.admin && item.by) { // админ может убрать неподходящую вещь из магазина
       const ban = document.createElement('button');
       ban.type = 'button'; ban.textContent = '🚫'; ban.title = 'Забанить вещь';
@@ -230,6 +234,22 @@ function showShop() {
     }
     return row;
   }));
+}
+let eventInfo = null;
+const eventItem = () => eventInfo?.active && Date.now() + eventInfo.offset < eventInfo.end
+  ? { id: 'bee', name: '🐝 Костюм пчелки (футболка и штаны)', price: eventInfo.price, preview: { shirt: 'bee', pants: 'bee' }, bought: '🐝', by: 'Морковьблокс', timer: true } : null;
+function tickTimer() {
+  const el = $('#shopItems .evtimer');
+  if (!el || !eventInfo?.active) return;
+  let s = Math.floor((eventInfo.end - Date.now() - eventInfo.offset) / 1000);
+  if (s <= 0) { eventInfo = null; showShop(); return; }
+  const d = Math.floor(s / 86400); s %= 86400;
+  const p = (n) => String(n).padStart(2, '0');
+  el.textContent = `Осталось: ${d ? d + ' д ' : ''}${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`;
+}
+setInterval(tickTimer, 1000);
+async function loadEvent() {
+  try { const e = await api('/api/event'); eventInfo = e.active ? { ...e, offset: e.now - Date.now() } : null; showShop(); if (eventItem()) preview(eventItem()); } catch { /* без связи */ }
 }
 async function loadCommunity() {
   try { community = (await api('/api/shop')).items; showShop(); } catch { /* магазин игроков не загрузился */ }
@@ -250,7 +270,7 @@ $('#openShop').onclick = () => {
   showShop();
   shopView ||= createAvatarView($('#shopView'));
   preview(SHOP_ITEMS[0]);
-  loadCommunity();
+  loadCommunity(); loadEvent();
 };
 $('#openMaker').onclick = () => Maker.open((res) => {
   user.owned = res.user.owned; user.carrots = res.user.carrots; user.avatar = res.user.avatar; user.ownedItems = res.user.ownedItems;

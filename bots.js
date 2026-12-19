@@ -39,7 +39,7 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
     };
     // иногда боты носят настоящие вещи из магазина
     const items = Object.values(shopItems());
-    if (items.length && chance(0.1)) {
+    if (items.length && chance(+(process.env.BOT_ITEM_CHANCE ?? 0.1))) {
       const it = pick(items);
       if (it.kind === 'shirt') a.shirt = it.id; else if (it.kind === 'pants') a.pants = it.id; else a.acc = it.id;
     }
@@ -245,7 +245,7 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
   }
 
   // сколько ботов хотим в комнате сейчас: от 0 (редко) до 30
-  const want = { obby: Math.floor(rnd(4, 18)), fish: Math.floor(rnd(4, 18)) };
+  const want = process.env.BOT_TEST ? { obby: 6, fish: 6 } : { obby: Math.floor(rnd(4, 18)), fish: Math.floor(rnd(4, 18)) };
   setInterval(() => {
     for (const r of ROOMS) want[r] = chance(0.05) ? 0 : Math.max(1, Math.min(30, want[r] + pick([-4, -2, -1, 0, 1, 2, 3, 5, 6])));
   }, 90_000).unref();
@@ -261,7 +261,7 @@ module.exports = function startBots({ players, newId, viewOf, broadcast, drop, c
       const mine = [...bots].filter((b) => b.room === r).length;
       if (now < sleepUntil[r] || now < nextJoin[r]) continue;
       if (mine < want[r] && countIn(r) < 45) join(r);
-      nextJoin[r] = now + rnd(6, 40) * 1000; // заходят по одному, не толпой
+      nextJoin[r] = now + rnd(6, 40) * 1000 / (process.env.BOT_TEST ? 20 : 1); // заходят по одному, не толпой
     }
   }, 1000).unref();
 

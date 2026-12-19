@@ -172,9 +172,10 @@ function buildAvatar(a) {
   const back = (m) => m && m.back ? { ...m, grid: m.back } : null;
   const madePants = a.pants && a.pants.startsWith('c_') ? designs[a.pants] : null;
   if (a.pants && (madePants || !a.pants.startsWith('c_'))) {
-    const c = madePants ? madePants.base : colors[a.pants], long = madePants ? madePants.len === 'long' : a.pants === 'jeans';
+    const c = madePants ? madePants.base : a.pants === 'bee' ? '#f6c619' : colors[a.pants], long = madePants ? madePants.len === 'long' : a.pants === 'jeans';
     for (const s of [-1, 1]) box(s*0.51, long ? 1.02 : 1.55, 0, 1.04, long ? 2 : 0.96, 1.06, c, leg(s));
     box(0, 2.14, 0, 2.06, 0.3, 1.06, c);
+    if (a.pants === 'bee') for (const y of [1.3, 1.75]) for (const s of [-1, 1]) box(s*0.51, y, 0, 1.07, 0.2, 1.09, '#1b1b1b', leg(s));
     if (madePants) {
       const top = 2.02, bottom = long ? 0.04 : 1.07, h = top - bottom;
       pix(madePants, 0, (top + bottom) / 2, 0.545, 2.06, h, 0.03, leg(-1), false, 0, 8);
@@ -190,10 +191,14 @@ function buildAvatar(a) {
   }
   const madeShirt = a.shirt && a.shirt.startsWith('c_') ? designs[a.shirt] : null;
   if (a.shirt) {
-    const c = madeShirt ? madeShirt.base : (colors[a.shirt] || '#cccccc');
+    const c = madeShirt ? madeShirt.base : a.shirt === 'bee' ? '#f6c619' : (colors[a.shirt] || '#cccccc');
     box(0, 3, 0, 2.08, 2.04, 1.08, c);
     for (const s of [-1, 1]) box(s*1.53, 3.62, 0, 1.06, 0.82, 1.08, c, arm(s));
-    if (a.shirt === 'stripes') {
+    if (a.shirt === 'bee') {
+      for (const y of [2.45, 3.0, 3.55]) box(0, y, 0, 2.11, 0.22, 1.11, '#1b1b1b');
+      for (const s of [-1, 1]) { box(s*1.53, 3.45, 0, 1.09, 0.2, 1.11, '#1b1b1b', arm(s)); box(s*1.53, 3.85, 0, 1.09, 0.14, 1.11, '#1b1b1b', arm(s)); }
+      for (const s of [-1, 1]) { box(s*0.62, 3.9, -0.78, 0.8, 1.0, 0.08, '#bfe9ff'); box(s*0.62, 3.9, -0.82, 0.5, 0.7, 0.04, '#e8f7ff'); } // крылышки
+    } else if (a.shirt === 'stripes') {
       for (const y of [2.5, 3.05, 3.6]) box(0, y, 0, 2.11, 0.2, 1.11, '#ffffff');
       for (const s of [-1, 1]) box(s*1.53, 3.55, 0, 1.09, 0.2, 1.11, '#ffffff', arm(s));
     } else if (a.shirt.startsWith('c_')) {

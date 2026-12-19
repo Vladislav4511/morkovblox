@@ -76,7 +76,11 @@ function cleanColors(input, defaults) {
   return out;
 }
 // что продаётся в магазине и за сколько морковок
-const SHOP = { glasses: 15, bear: 4 };
+const SHOP = { glasses: 15, bear: 4, bee: 30 };
+// временная распродажа: Костюм пчелки. Время считает только сервер, поэтому часы на телефоне ничего не меняют.
+// 19 декабря 00:00 по Омску (UTC+6) — 21 декабря 00:00 по Омску
+const EVENT = { id: 'bee', start: Date.parse(process.env.EVENT_START || '2026-12-18T18:00:00Z'), end: Date.parse(process.env.EVENT_END || '2026-12-20T18:00:00Z') };
+const eventActive = () => Date.now() >= EVENT.start && Date.now() < EVENT.end;
 /* ---------- Вещи, которые делают игроки ---------- */
 const MAKE_COST = 50, MAX_PRICE = 3000, GRID = 16, MAX_ITEMS = 300, MAX_PER_PLAYER = 20;
 let shopData = { items: {}, order: [] }; // order: сначала новые
@@ -163,8 +167,8 @@ function cleanAvatar(a, owned = []) {
   const custom = (id, kind) => typeof id === 'string' && owned.includes(id) && customKind(id) === kind;
   return {
     skin: cleanColors(a?.skin, DEFAULT_AVATAR.skin),
-    shirt: ['carrot', 'stripes'].includes(a?.shirt) || (a?.shirt === 'bear' && owned.includes('bear')) || custom(a?.shirt, 'shirt') ? a.shirt : null,
-    pants: ['jeans', 'shorts'].includes(a?.pants) || custom(a?.pants, 'pants') ? a.pants : null,
+    shirt: ['carrot', 'stripes'].includes(a?.shirt) || (['bear', 'bee'].includes(a?.shirt) && owned.includes(a.shirt)) || custom(a?.shirt, 'shirt') ? a.shirt : null,
+    pants: ['jeans', 'shorts'].includes(a?.pants) || (a?.pants === 'bee' && owned.includes('bee')) || custom(a?.pants, 'pants') ? a.pants : null,
     acc: custom(a?.acc, 'acc') ? a.acc : null,
     hat: a?.hat === true,
     glasses: a?.glasses === true && owned.includes('glasses'),
@@ -370,13 +374,14 @@ async function api(req, res, url) {
     const { item } = await readBody(req);
     const made = typeof item === 'string' ? shopData.items[item] : null;
     if (!Object.hasOwn(SHOP, item) && !made) return send(res, 400, { error: 'Такого товара нет' });
+    if (item === EVENT.id && !eventActive()) return send(res, 400, { error: 'Такого товара нет' });
     const price = made ? made.price : SHOP[item];
     const credit = await withUser(key, async (u) => {
       if ((u.owned || []).includes(item)) return send(res, 409, { error: 'Уже куплено' });
       if ((u.carrots || 0) < price) return send(res, 402, { error: 'Не хватает морковок' });
       u.carrots -= price;
       u.owned = [...(u.owned || []), item];
-      const wear = made ? wearItem(item) : item === 'bear' ? { shirt: 'bear' } : { [item]: true };
+      const wear = made ? wearItem(item) : item === 'bear' ? { shirt: 'bear' } : item === 'bee' ? { shirt: 'bee', pants: 'bee' } : { [item]: true };
       u.avatar = cleanAvatar({ ...u.avatar, ...wear }, u.owned);
       await store.save(key, u);
       send(res, 200, { user: publicUser(u) });
@@ -386,6 +391,8 @@ async function api(req, res, url) {
     if (credit) await withUser(credit.to, async (c) => { c.carrots = (c.carrots || 0) + credit.price; await store.save(credit.to, c); });
     return;
   }
+  if (req.method === 'GET' && url === '/api/event') // пока распродажи нет — ничего не сообщаем
+    return send(res, 200, eventActive() ? { active: true, id: EVENT.id, price: SHOP.bee, now: Date.now(), end: EVENT.end } : { active: false });
   if (req.method === 'GET' && url === '/api/shop')
     return send(res, 200, { items: shopData.order.map((id) => pubItem(shopData.items[id])) });
   if (req.method === 'POST' && url === '/api/create') {
