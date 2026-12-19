@@ -30,7 +30,7 @@ const GameMenu = (() => {
     }
     let url = '';
     if (snap.view) { snap.view.face(-0.3); snap.view.set(avatar); try { url = snap.c.toDataURL(); } catch {} }
-    snaps.set(key, url);
+    if (!snap.view || !snap.view.loading) snaps.set(key, url); // фото ещё грузятся — не запоминаем пустой снимок
     if (snaps.size > 60) snaps.delete(snaps.keys().next().value);
     return url;
   }
@@ -86,6 +86,8 @@ const GameMenu = (() => {
         list.replaceChildren(...rows.map((r) => {
           const d = document.createElement('div'); d.className = 'gm-player';
           const img = new Image(); img.alt = ''; img.src = skinImage(r.avatar);
+          // если фото одежды ещё грузились, обновим картинку, когда догрузятся
+          let n = 0; const iv = setInterval(() => { if (!img.isConnected && n > 0) return clearInterval(iv); img.src = skinImage(r.avatar); if ((!snap.view.loading && n > 0) || ++n > 20) clearInterval(iv); }, 300);
           const b = document.createElement('b'); b.textContent = r.nick;
           const t = document.createElement('span');
           d.append(img, b, t); return d;

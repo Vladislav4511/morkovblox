@@ -227,3 +227,9 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 
 .evwrap{display:flex;flex-direction:column;gap:4px}
 .evtimer{font-weight:800;color:var(--accent-dark);padding-left:4px}
+
+/* картинки игр — настоящие рисунки */
+.art.pic{background-size:cover;background-position:center;background-repeat:no-repeat}
+.art.pic::before,.art.pic::after{content:none}
+.art.obby{background-image:url(/img/obby.jpg)}
+.art.fishp{background-image:url(/img/fish.jpg)}

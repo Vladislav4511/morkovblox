@@ -72,9 +72,25 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
   }
 
   /* ---------- Рыбалка ---------- */
+  // места на пирсе: боты расходятся по всей длине, а не толпятся в одной точке
+  function freeSpot(me) {
+    const taken = [...players.values()].filter((o) => o !== me && o.room === 'fish' && o.bot).map((o) => [o.tx, o.tz]);
+    const real = [...players.values()].filter((o) => !o.bot && o.room === 'fish' && o.state).map((o) => [o.state.x, o.state.z]);
+    const slots = [];
+    for (let z = 4; z <= 56; z += 2.3) for (const side of [-1, 1]) slots.push([side, side * 1.5, z + rnd(-0.3, 0.3)]);
+    for (let i = slots.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [slots[i], slots[j]] = [slots[j], slots[i]]; }
+    return slots.find(([, x, z]) => taken.every(([tx, tz]) => !(Math.abs(tx - x) < 0.6 && Math.abs(tz - z) < 2.0)) && real.every(([rx, rz]) => !(Math.abs(rx - x) < 1.0 && Math.abs(rz - z) < 1.6))) || slots[0];
+  }
+  function freeStall(me) {
+    for (const x of [-1.4, 0, 1.4].sort(() => Math.random() - 0.5)) {
+      if ([...players.values()].every((o) => o === me || o.room !== 'fish' || !((o.state && Math.hypot(o.state.x - x, o.state.z - 1.4) < 1.0) || (o.bot && o.side === 0 && Math.hypot(o.tx - x, o.tz - 1.4) < 1.0)))) return x;
+    }
+    return null;
+  }
+
   function fishBrain(b) {
     const s = b.state;
-    b.t = 0; b.casts = 0; b.limit = Math.floor(rnd(2, 6)); b.side = chance(0.5) ? 1 : -1; b.tx = b.side * 1.5; b.tz = rnd(4, 30); b.phase = 'walk'; b.wait = 0;
+    b.t = 0; b.casts = 0; b.limit = Math.floor(rnd(2, 6)); { const sp = freeSpot(b); b.side = sp[0]; b.tx = sp[1]; b.tz = sp[2]; } b.phase = 'walk'; b.wait = 0;
     s.x = rnd(-1, 1); s.z = 6; s.lv = Math.floor(rnd(1, 6)); b.rub = Math.floor(rnd(0, rodPrice(s.lv) * 0.8)); b.bag = 0; s.rod = chance(0.1) ? 0 : 1;
     const toward = (tx, tz) => { s.yaw = Math.atan2(tx - s.x, tz - s.z); };
     return (dt) => {
@@ -85,13 +101,13 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
         const dx = b.tx - s.x, dz = b.tz - s.z, d = Math.hypot(dx, dz), step = 4.6 * dt;
         if (d <= step) { s.x = b.tx; s.z = b.tz; s.moving = false; b.wait = rnd(0.4, 1.5);
           if (b.side === 0) { b.phase = 'shop'; b.wait = rnd(2, 5); s.yaw = Math.PI; } else { b.phase = 'face'; s.yaw = b.side * Math.PI / 2 + rnd(-0.3, 0.3); } }
-        else if ((b.blk || 0) < 60 && blockedAt(b, s.x + dx / d * step, 0, s.z + dz / d * step)) { b.blk = (b.blk || 0) + 1; s.moving = false; }
+        else if ((b.blk || 0) < 40 && blockedAt(b, s.x + dx / d * step, 0, s.z + dz / d * step)) { b.blk = (b.blk || 0) + 1; s.x += (s.x > 0.2 ? -1 : 1) * step * 0.9; s.moving = true; } // обходим стоящего рыбака, а не стоим в очереди
         else { b.blk = 0; s.x += dx / d * step; s.z += dz / d * step; s.moving = true; toward(b.tx, b.tz);
           if (s.ground && chance(dt * 0.25)) { s.vy = 7.5; s.ground = false; } }
       } else if (b.phase === 'shop' && b.wait <= 0) { // продал улов и прокачал удочку, если хватило ₽
         b.rub += b.bag; b.bag = 0;
         while (s.lv < 15 && b.rub >= rodPrice(s.lv)) { b.rub -= rodPrice(s.lv); s.lv++; }
-        b.phase = 'idle'; b.casts = 0; b.limit = Math.floor(rnd(2, 6)); b.wait = 0.4; b.side = chance(0.5) ? 1 : -1; b.tx = b.side * 1.5; b.tz = rnd(5, 50); b.phase = 'walk';
+        b.phase = 'idle'; b.casts = 0; b.limit = Math.floor(rnd(2, 6)); b.wait = 0.4; { const sp = freeSpot(b); b.side = sp[0]; b.tx = sp[1]; b.tz = sp[2]; } b.phase = 'walk';
       } else if (b.phase === 'face' && b.wait <= 0) {
         if (s.rod === 0) s.rod = 1;
         s.rod = 2; s.bite = false; s.cx = s.x + Math.sin(s.yaw) * rnd(3, 5); s.cz = s.z + Math.cos(s.yaw) * rnd(3, 5) ;
@@ -104,9 +120,10 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
       } else if (b.phase === 'idle' && b.wait <= 0) {
         const rich = s.lv < 15 && b.rub + b.bag >= rodPrice(s.lv); // хватает на прокачку: идёт к рыбаку
         if (rich || b.casts >= b.limit) {
-          b.casts = 0; b.limit = Math.floor(rnd(2, 6)); b.phase = 'walk'; b.side = chance(0.5) ? 1 : -1;
-          if (rich || b.bag > 0 && chance(0.35)) { b.tx = rnd(-0.8, 0.8); b.tz = 1.4; b.side = 0; } // к рыбаку в ларёк
-          else { b.tx = b.side * 1.5; b.tz = rnd(3, 55); }
+          b.casts = 0; b.limit = Math.floor(rnd(2, 6)); b.phase = 'walk';
+          const stall = (rich || b.bag > 0 && chance(0.35)) ? freeStall(b) : null; // у ларька место свободно — идём, иначе рыбачим дальше
+          if (stall !== null) { b.tx = stall; b.tz = 1.4; b.side = 0; }
+          else { const sp = freeSpot(b); b.side = sp[0]; b.tx = sp[1]; b.tz = sp[2]; }
         } else { b.phase = 'face'; b.wait = rnd(0.3, 1); s.yaw = b.side * Math.PI / 2 + rnd(-0.4, 0.4); }
       }
     };
@@ -194,15 +211,30 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
     return null;
   }
 
+  // у каждого бота своя «дорожка»: на широких площадках они встают в разные места, а не в одну кучу
+  function laneAt(b, st) {
+    if (['fly', 'swim', 'slide'].includes(st.m) || st.pad || st.lava) return st;
+    if (!(st.cp || st.z < 58 || st.z >= 296)) return st;
+    const fl = Level.solids.find((bx) => Math.abs(bx.pos[1] + bx.size[1] / 2 - st.y) < 0.2 && Math.abs(st.x - bx.pos[0]) <= bx.size[0] / 2 && Math.abs(st.z - bx.pos[2]) <= bx.size[2] / 2);
+    if (!fl) return st;
+    const hw = fl.size[0] / 2 - 0.7;
+    if (hw < 0.8) return st;
+    return { ...st, x: Math.max(fl.pos[0] - hw, Math.min(fl.pos[0] + hw, st.x + (b.lane || 0))) };
+  }
+
   function obbyBrain(b) {
     const s = b.state;
     s.x = rnd(-1.5, 1.5); s.y = 0; s.z = rnd(-2, 2);
     b.phase = 'warm'; b.wait = rnd(3, 12); b.idx = 0; b.cp = CP0; b.cpIdx = 0;
     const look = () => { s.yaw = rnd(-3, 3); };
+    b.lane = rnd(-1.7, 1.7);
     const begin = () => {
-      let st = ROUTE[b.idx];
+      let st = laneAt(b, ROUTE[b.idx]);
       b.from = [s.x, s.y, s.z]; b.u = 0;
-      if (st.m !== 'fly' && destBlocked(b, st) && (b.dq = (b.dq || 0) + 1) < 40) { b.phase = 'pause'; b.wait = 0.3 + rnd(0, 0.5); return; }
+      if (st.m !== 'fly' && destBlocked(b, st)) { // место занято: встаём рядом, а не в очередь
+        for (const dx of [0.9, -0.9, 1.8, -1.8, 2.6, -2.6]) { const alt = laneAt({ lane: dx }, st); if (alt.x !== st.x && !destBlocked(b, alt)) { st = alt; break; } }
+      }
+      if (st.m !== 'fly' && destBlocked(b, st) && (b.dq = (b.dq || 0) + 1) < 12) { b.phase = 'pause'; b.wait = 0.3 + rnd(0, 0.5); return; }
       b.dq = 0; b.dest = [st.x, st.y, st.z];
       const d = Math.hypot(st.x - s.x, st.z - s.z) || 0.1;
       const sp = st.m === 'fly' ? 10 : st.m === 'swim' ? 3.8 : st.m === 'slide' ? 10 : st.m === 'hop' ? 5.5 : 5.4;

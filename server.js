@@ -459,6 +459,12 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable' });
       return res.end(Buffer.from(rec.d.split(',')[1], 'base64'));
     }
+    if (url === '/img/obby.jpg' || url === '/img/fish.jpg') {
+      const f = path.join(__dirname, url.slice(1));
+      if (!fs.existsSync(f)) { res.writeHead(404); return res.end('no'); }
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
+      return fs.createReadStream(f).pipe(res);
+    }
     const name = url === '/' ? 'index.html' : url.slice(1);
     // файлы могут лежать рядом с server.js или в папке public
     const file = PAGES.includes(name) &&

@@ -96,13 +96,13 @@ function createRenderer(canvas) {
   gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-.5, -.5, .5, -.5, .5, .5, -.5, -.5, .5, .5, -.5, .5]), gl.STATIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, mainBuf);
-  let curVP = null, onTex = null;
+  let curVP = null, onTex = null, loading = 0;
   const textures = new Map();
   function texture(url) {
     let t = textures.get(url);
     if (t) return t.ready ? t.tex : null;
     t = { tex: gl.createTexture(), ready: false };
-    textures.set(url, t);
+    textures.set(url, t); loading++;
     const img = new Image();
     img.onload = () => {
       gl.bindTexture(gl.TEXTURE_2D, t.tex);
@@ -111,8 +111,9 @@ function createRenderer(canvas) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      t.ready = true; onTex?.();
+      t.ready = true; loading--; onTex?.();
     };
+    img.onerror = () => { loading--; };
     img.src = url;
     return null;
   }
@@ -180,7 +181,8 @@ function createRenderer(canvas) {
       for (const b of boxes)
         (b.tex ? decal : box)(b, x, y, z, yaw, scale, pose?.[b.limb] || 0, b.limb?.endsWith('a') ? b.side * (pose?.spread || 0) : 0);
     },
-    set onTexture(fn) { onTex = fn; }
+    set onTexture(fn) { onTex = fn; },
+    get loading() { return loading; }
   };
 }
 
@@ -468,6 +470,7 @@ function createAvatarView(canvas) {
   return {
     set(avatar) { boxes = buildAvatar(avatar); draw(); },
     rotate(d) { yaw += d; draw(); },
-    face(y) { yaw = y; draw(); }
+    face(y) { yaw = y; draw(); },
+    get loading() { return r.loading; }
   };
 }

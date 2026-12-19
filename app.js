@@ -158,6 +158,7 @@ function renderCatalog() {
     btn.className = 'chip' + (worn(it) ? ' on' : '');
     btn.setAttribute('aria-pressed', worn(it));
     btn.onclick = () => {
+      if ((it.slot === 'shirt' || it.slot === 'pants') && (a.shirt === 'bee' || a.pants === 'bee')) { a.shirt = null; a.pants = null; } // костюм пчелки снимается целиком
       if (it.slot === 'suit') { const on = worn(it); a.shirt = on ? null : it.id; a.pants = on ? null : it.id; }
       else if (toggle(it.slot)) a[it.slot] = !a[it.slot];
       else a[it.slot] = worn(it) ? null : it.id;
@@ -245,7 +246,7 @@ function tickTimer() {
   if (s <= 0) { eventInfo = null; showShop(); return; }
   const d = Math.floor(s / 86400); s %= 86400;
   const p = (n) => String(n).padStart(2, '0');
-  el.textContent = `Осталось: ${d ? d + ' д ' : ''}${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`;
+  el.textContent = `Осталось: ${p(d)}:${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`;
 }
 setInterval(tickTimer, 1000);
 async function loadEvent() {
