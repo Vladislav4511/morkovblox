@@ -1,4 +1,4 @@
-/* Карта Обби: 7 уровней, чекпоинты и всё, что движется */
+/* Карта Обби: 8 уровней, чекпоинты и всё, что движется */
 const Level = (() => {
   const solids = [], decor = [], fish = [];
   const solid = (x, top, z, w, h, d, color) => solids.push({ pos: [x, top - h/2, z], size: [w, h, d], color });
@@ -75,9 +75,19 @@ const Level = (() => {
   const lavaBlocks = [[1.2, 215.2], [-1.2, 219.8], [1.4, 224.4], [-1.0, 229], [1.0, 233.6]];
   lavaBlocks.forEach(([x, z], i) => solid(x, -9, z, 2, 1, 2, palette[i % 4]));
   solid(0, -9, 245.4, 6, 1, 17.4, '#54b866');      // конечная площадка: немного пройти до победы
-  solid(0, -8.98, 251.6, 6, 0.1, 2.6, '#ffd23f');
-  for (const s of [-1, 1]) decor.push(box(s * 2.7, -7, 252.6, 0.4, 4, 0.4, '#ffffff'));
-  decor.push(box(0, -5.4, 252.6, 5.4, 1, 0.3, '#2fd06b'));
+
+  /* 8. Зелёный блок: запрыгни на него, взлетишь и пролетишь над пропастью между чёрными блоками */
+  const pad = { x: 0, z: 250.5, top: -8, r: 1.6 };
+  solid(pad.x, pad.top, pad.z, 3, 1, 3, '#2fd06b');
+  for (const dz of [-0.7, 0, 0.7]) decor.push(box(0, pad.top + 0.02, pad.z + dz, 1.6 - Math.abs(dz) * 1.4, 0.04, 0.2, '#ffffff'));
+  const fly = { z0: pad.z, z1: 294, alt: -2, speed: 10, steer: 5.5, xmax: 3.4 };
+  const air = [box(-1.3, -1, 262, 4.2, 2.6, 1.2, '#1a1a1a'), box(1.3, -1, 274, 4.2, 2.6, 1.2, '#1a1a1a'), box(0, -1, 286, 2.6, 2.6, 1.2, '#1a1a1a')];
+  for (const b of air) decor.push(box(b.pos[0], b.pos[1] + 1.35, b.pos[2], 0.12, 0.1, 0.12, '#1a1a1a')); // метки сверху
+  for (let z = 256; z < 294; z += 6) for (const s of [-1, 1]) decor.push(box(s * 4.2, -2, z, 0.12, 6, 0.12, '#bfe6ff')); // воздушный коридор
+  solid(0, -9, 304, 8, 1, 24, '#54b866');          // посадочная площадка и финиш
+  solid(0, -8.98, 311.6, 6, 0.1, 2.6, '#ffd23f');
+  for (const s of [-1, 1]) decor.push(box(s * 2.7, -7, 312.6, 0.4, 4, 0.4, '#ffffff'));
+  decor.push(box(0, -5.4, 312.6, 5.4, 1, 0.3, '#2fd06b'));
 
   for (const [x, y, z] of [[-16,9,12],[18,12,30],[-20,14,55],[17,9,75],[-19,11,100],[20,8,130],[-17,3,150],[18,0,170],[-8,6,195]])
     decor.push(box(x, y, z, 6, 1.4, 3, '#f4f8ff'), box(x + 1, y + 1.1, z, 3, 1, 2.2, '#f4f8ff'));
@@ -86,10 +96,10 @@ const Level = (() => {
   const checkpoints = [
     { x: 0, y: 0, z: -1, level: 1 }, { x: 0, y: 3, z: 57.5, level: 2 }, { x: 0, y: 3, z: 78, level: 2 },
     { x: 0, y: 3, z: 94, level: 3 }, { x: 0, y: 3, z: 123.5, level: 4 }, { x: 0, y: -9, z: 159, level: 5 },
-    { x: 0, y: -9, z: 174.4, level: 6 }, { x: 0, y: -9, z: 208.4, level: 7 }
+    { x: 0, y: -9, z: 174.4, level: 6 }, { x: 0, y: -9, z: 208.4, level: 7 }, { x: 0, y: -9, z: 243, level: 8 }
   ];
   // флажки стоят у края площадки, чтобы не загораживать обзор
-  for (const c of checkpoints.slice(1)) flag(c.x - (c.level === 5 || c.level === 6 ? 4.7 : c.level === 7 ? 2.2 : 2.8), c.y, c.z);
+  for (const c of checkpoints.slice(1)) flag(c.x - (c.level === 5 || c.level === 6 ? 4.7 : c.level >= 7 ? 2.2 : 2.8), c.y, c.z);
 
   /* Опасности в момент времени t (секунды) */
   const moverBoxes = (t) => movers.map((m) => box(Math.sin(t * m.speed + m.phase) * 1.9, 4.3, m.z, 2.2, 2.6, 0.6, RED));
@@ -101,5 +111,5 @@ const Level = (() => {
   const spinnerAngle = (t) => (t * spinner.speed) % (Math.PI * 2);
 
   return { solids, decor, still, movers, moverBoxes, fish, fishBoxes, water, ramp, spinner, spinnerAngle,
-    checkpoints, lava, finishZ: 250.4 };
+    checkpoints, lava, pad, fly, air, finishZ: 310.4 };
 })();

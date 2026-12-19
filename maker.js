@@ -14,6 +14,8 @@ const Maker = (() => {
   const hasSides = () => isAcc() ? ['cap', 'ushanka'].includes(place()) : true;
   const empty = () => Array(N * R).fill('');
   let grid = [];
+  let photos = {};            // настоящие фото по сторонам (одежда): картинка вместо пикселей
+  const photoImgs = {};
 
   // у вещи сетки: спереди (grid), сзади, слева, справа и «звезда» у ушанки
   const facesOut = () => {
@@ -21,6 +23,7 @@ const Maker = (() => {
     const o = { grid: [...(faces.grid || Array(16 * baseRows()).fill(''))] };
     if (hasSides()) for (const k of ['back', 'left', 'right']) if (faces[k]?.some(Boolean)) o[k] = [...faces[k]];
     if (isAcc() && place() === 'ushanka' && faces.star?.some(Boolean)) o.star = [...faces.star];
+    if (!isAcc()) { const p = {}; for (const k of ['grid', 'back', 'left', 'right']) if (photos[k]) p[k] = photos[k]; if (Object.keys(p).length) o.photos = p; }
     return o;
   };
   const YAW = { grid: -0.4, back: Math.PI - 0.4, left: Math.PI / 2, right: -Math.PI / 2, star: -0.25 };
@@ -33,9 +36,14 @@ const Maker = (() => {
   function drawGrid() {
     const cell = PX / N;
     for (let r = 0; r < R; r++) for (let c = 0; c < N; c++) {
-      const col = grid[r * N + c];
-      ctx.fillStyle = col || ((r + c) % 2 ? '#e6e1d8' : '#f6f2ea');
+      ctx.fillStyle = (r + c) % 2 ? '#e6e1d8' : '#f6f2ea';
       ctx.fillRect(c * cell, r * cell, cell, cell);
+    }
+    const im = photoImgs[side];
+    if (photos[side] && im?.complete) ctx.drawImage(im, 0, 0, PX, PX / N * R);
+    for (let r = 0; r < R; r++) for (let c = 0; c < N; c++) {
+      const col = grid[r * N + c];
+      if (col) { ctx.fillStyle = col; ctx.fillRect(c * cell, r * cell, cell, cell); }
     }
     ctx.strokeStyle = 'rgba(0,0,0,.12)'; ctx.lineWidth = 1;
     ctx.beginPath();
@@ -70,7 +78,7 @@ const Maker = (() => {
     refresh();
   }
   function reset() { // новая вещь: все стороны чистые
-    faces = {}; side = 'grid'; fitCanvas(); grid = empty();
+    faces = {}; photos = {}; side = 'grid'; fitCanvas(); grid = empty();
     document.querySelectorAll('#mkSides button').forEach((b) => b.classList.toggle('on', b.dataset.side === 'grid'));
     layout();
   }
@@ -108,8 +116,8 @@ const Maker = (() => {
     tool = b.dataset.tool;
     document.querySelectorAll('.mkTools [data-tool]').forEach((x) => x.classList.toggle('on', x === b));
   });
-  $('#mkFill').onclick = () => { grid.fill($('#mkColor').value); refresh(); };
-  $('#mkClear').onclick = () => { grid.fill(''); refresh(); };
+  $('#mkFill').onclick = () => { grid.fill($('#mkColor').value); delete photos[side]; refresh(); };
+  $('#mkClear').onclick = () => { grid.fill(''); delete photos[side]; refresh(); };
   for (const id of ['#mkBase', '#mkLen']) $(id).oninput = refresh;
   $('#mkPlace').oninput = () => { setBaseColor(); reset(); view?.face(YAW.grid); refresh(); };
 
@@ -121,6 +129,22 @@ const Maker = (() => {
     if (!file) return;
     const img = new Image();
     img.onload = () => {
+      if (!isAcc()) { // одежда: кладём настоящее фото (без пикселей), его можно дорисовывать поверх клеточками
+        const S = 128, c = document.createElement('canvas'); c.width = S; c.height = S;
+        const g = c.getContext('2d');
+        g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
+        g.imageSmoothingQuality = 'high';
+        const m = Math.min(img.width, img.height);
+        g.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, S, S);
+        let url = '';
+        for (const q of [0.85, 0.7, 0.55, 0.4]) { url = c.toDataURL('image/jpeg', q); if (url.length <= 28_000) break; }
+        URL.revokeObjectURL(img.src);
+        if (url.length > 28_000) return toast('Фото слишком сложное, попробуй другое');
+        photos[side] = url; grid.fill(''); faces[side] = grid;
+        const im = new Image(); im.onload = () => { drawGrid(); }; im.src = url; photoImgs[side] = im;
+        refresh();
+        return;
+      }
       const c = document.createElement('canvas'); c.width = N; c.height = R;
       const g = c.getContext('2d', { willReadFrequently: true });
       g.imageSmoothingQuality = 'high';
@@ -153,7 +177,7 @@ const Maker = (() => {
     busy = true; updatePublish();
     try {
       const d = def();
-      const res = await api('/api/create', { kind, name, price, grid: d.grid, back: d.back, left: d.left, right: d.right, star: d.star, base: d.base, len: d.len, place: d.place });
+      const res = await api('/api/create', { kind, name, price, grid: d.grid, back: d.back, left: d.left, right: d.right, star: d.star, photos: d.photos, base: d.base, len: d.len, place: d.place });
       $('#maker').hidden = true;
       onDone?.(res);
     } catch (e) { toast(e.message); }

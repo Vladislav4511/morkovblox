@@ -12,7 +12,8 @@ const Obby = (() => {
   const now = () => (Date.now() + timeShift) / 1000; // общее время, чтобы препятствия совпадали у всех
 
   // полоска пути: зелёная часть растёт с каждым пройденным участком
-  const LEVEL_Z = [0, 55, 92, 121, 157, 172, 206.5, 250];
+  const LEVEL_Z = [0, 55, 92, 121, 157, 172, 206.5, 243, 310.4];
+  let fly = null; // полёт с зелёного блока
   function progress() {
     let i = LEVEL_Z.findIndex((z, k) => k > 0 && me.z < z); if (i < 0) i = LEVEL_Z.length - 1;
     const lo = LEVEL_Z[i - 1], hi = LEVEL_Z[i];
@@ -34,6 +35,7 @@ const Obby = (() => {
   function respawn() {
     const c = Level.checkpoints[cp];
     const spread = cp === 0 ? 6 : 2;
+    fly = null;
     me = { x: c.x + (Math.random() - 0.5) * spread, y: c.y, z: c.z, vy: 0, yaw: 0, ground: true, moving: false, slide: 0 };
     camYaw = 0; camPitch = 0.22;
     hud();
@@ -63,6 +65,18 @@ const Obby = (() => {
     if (len > 1) { ix /= len; iy /= len; }
     const jumping = jumpHeld || keys.has('Space') || keys.has('Enter') || keys.has('NumpadEnter');
 
+    if (fly) { // летим: вперёд несёт само, ты только рулишь вбок
+      const F = Level.fly, sn = Math.sin(camYaw), cs = Math.cos(camYaw);
+      me.x = Math.max(-F.xmax, Math.min(F.xmax, me.x + (-cs * ix - sn * iy) * F.steer * dt));
+      me.z += F.speed * dt;
+      const u = Math.max(0, Math.min(1, (me.z - F.z0) / 6)), e = u * u * (3 - 2 * u);
+      me.y = Level.pad.top + (F.alt - Level.pad.top) * e;
+      me.vy = 0; me.ground = false; me.moving = true; me.yaw = camYaw; me.slide = 0;
+      if (Level.air.some(hit)) return die('Врезался в чёрный блок!');
+      if (me.z >= F.z1) { fly = null; me.vy = 0; }
+      hud();
+      return;
+    }
     const w = Level.water, ramp = Level.ramp;
     const swimming = Math.abs(me.x) < w.x && me.z > w.z0 && me.z < w.z1 && me.y < w.surface - 0.2;
     const speed = swimming ? 3.8 : SPEED;
@@ -86,7 +100,7 @@ const Obby = (() => {
 
     for (const [axis, i, delta] of [['x', 0, vx * dt], ['z', 2, vz * dt]]) {
       me[axis] += delta;
-      for (const b of Level.solids) if (hit(b)) me[axis] = b.pos[i] - Math.sign(delta) * (b.size[i]/2 + HALF);
+      for (const b of Level.solids) if (hit(b) && !(b.pos[1] + b.size[1]/2 - me.y <= 0.15 && me.vy <= 0.5)) me[axis] = b.pos[i] - Math.sign(delta) * (b.size[i]/2 + HALF); // низкий порожек просто переступаем
     }
     // сквозь других игроков и ботов пройти нельзя: выталкиваем в сторону
     for (const o of others.values()) {
@@ -132,6 +146,10 @@ const Obby = (() => {
     { const lv = Level.lava; if (Math.abs(me.x) < lv.x && me.z > lv.z0 && me.z < lv.z1 && me.y < lv.y) return die('Лава!'); }
     if (me.y < Math.min(Level.checkpoints[cp].y, Level.checkpoints[cp + 1]?.y ?? 0) - 9) return die('Упал!');
 
+    { const p = Level.pad; // прыгнул на зелёный блок: взлёт
+      if (cp === Level.checkpoints.length - 1 && me.ground && Math.abs(me.x - p.x) < p.r && Math.abs(me.z - p.z) < p.r && Math.abs(me.y - p.top) < 0.2) {
+        fly = {}; me.ground = false; Sound.play('level');
+      } }
     // чекпоинты открываются по порядку
     const next = Level.checkpoints[cp + 1];
     if (next && me.ground && !me.slide && me.z >= next.z - 2 && me.y > next.y - 0.2) {
@@ -186,6 +204,7 @@ const Obby = (() => {
     for (const b of Level.solids) r.box(b);
     for (const b of Level.decor) r.box(b);
     for (const b of Level.still) r.box(b);
+    for (const b of Level.air) r.box(b);
     for (const b of Level.moverBoxes(t)) r.box(b);
     for (const f of Level.fishBoxes(t)) drawFish(f);
     drawRamp();
@@ -246,7 +265,7 @@ const Obby = (() => {
     ws.onclose = (e) => {
       [...others.keys()].forEach(removePlayer);
       if (!active) return;
-      if (e.code === 4010) { stop(); history.back(); return; } // выкинул админ: без сообщений
+      if (e.code === 4010) { leave(); return; } // сброс сервера: загрузка и все в меню
       if (e.code === 4001) return opts.notify('Ты зашёл в игру с другого устройства');
       retryTimer = setTimeout(connect, 2000);
     };

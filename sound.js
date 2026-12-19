@@ -4,9 +4,14 @@ const Sound = (() => {
   let ac = null;
   const enabled = () => { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } };
   const setEnabled = (v) => { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch {} };
+  const VKEY = 'mb_vol';
+  const volume = () => { try { const v = parseInt(localStorage.getItem(VKEY), 10); return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 70; } catch { return 70; } };
+  const setVolume = (v) => { try { localStorage.setItem(VKEY, String(v)); } catch {} if (master) master.gain.value = gainOf(v); };
+  const gainOf = (v) => (v / 70) ** 1.5; // 70 — как было раньше, 100 — громче, 0 — тишина
+  let master = null;
   const audio = () => {
     try {
-      ac ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = gainOf(volume()); master.connect(ac.destination); }
       if (ac.state === 'suspended') ac.resume();
       return ac;
     } catch { return null; }
@@ -19,7 +24,7 @@ const Sound = (() => {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    o.connect(g).connect(a.destination);
+    o.connect(g).connect(master || a.destination);
     o.start(t); o.stop(t + len + 0.05);
   }
   const sounds = {
@@ -41,5 +46,5 @@ const Sound = (() => {
   }
   // на телефоне звук разрешают только после касания: разбудим при первом нажатии
   addEventListener('pointerdown', () => { if (enabled()) audio(); }, { once: true });
-  return { play, enabled, setEnabled };
+  return { play, enabled, setEnabled, volume, setVolume };
 })();

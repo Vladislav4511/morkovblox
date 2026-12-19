@@ -351,7 +351,7 @@ const Fishing = (() => {
     ws.onclose = (e) => {
       [...others.keys()].forEach(removePlayer);
       if (!active) return;
-      if (e.code === 4010) { stop(); history.back(); return; } // выкинул админ: без сообщений
+      if (e.code === 4010) { leave(); return; } // сброс сервера: загрузка и все в меню
       if (e.code === 4001) return opts.notify('Ты зашёл в игру с другого устройства');
       retryTimer = setTimeout(connect, 2000);
     };

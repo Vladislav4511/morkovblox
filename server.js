@@ -105,7 +105,8 @@ async function newId(key) {
   });
 }
 const customKind = (id) => (typeof id === 'string' ? shopData.items[id]?.kind : undefined);
-const pubItem = (i) => ({ id: i.id, kind: i.kind, name: i.name, price: i.price, owner: i.owner, base: i.base, len: i.len, place: i.place, grid: i.grid, back: i.back, left: i.left, right: i.right, star: i.star });
+const pubItem = (i) => ({ id: i.id, kind: i.kind, name: i.name, price: i.price, owner: i.owner, base: i.base, len: i.len, place: i.place, grid: i.grid, back: i.back, left: i.left, right: i.right, star: i.star,
+  photos: i.photos ? Object.fromEntries(Object.keys(i.photos).map((k) => [k, `/photo/${i.id}/${k}`])) : undefined });
 const designsOf = (av) => {
   const d = {};
   for (const id of [av.shirt, av.pants, av.acc]) if (id && shopData.items[id]) d[id] = pubItem(shopData.items[id]);
@@ -150,11 +151,22 @@ function cleanDesign(b) {
     if (!Array.isArray(b.star) || b.star.length !== 64 || !b.star.every((c) => c === '' || isColor(c))) return { error: 'Рисунок не подходит' };
     if (b.star.some(Boolean)) extra.star = b.star.map((c) => c.toLowerCase());
   }
+  // настоящие фото на одежде (не пиксели): отдельные картинки, их отдаёт /photo/...
+  const photoData = {};
+  if (b.photos != null && b.kind !== 'acc') {
+    if (typeof b.photos !== 'object') return { error: 'Фото не подходит' };
+    for (const k of ['grid', 'back', 'left', 'right']) {
+      const v = b.photos[k];
+      if (v == null) continue;
+      if (typeof v !== 'string' || v.length > 30_000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v)) return { error: 'Фото не подходит' };
+      photoData[k] = v;
+    }
+  }
   const filled = grid.filter(Boolean).length;
   if (b.kind === 'acc' && ['glasses', 'hat'].includes(place) && filled < 4) return { error: 'Нарисуй аксессуар' };
   return {
     def: {
-      kind: b.kind, name, price, grid: grid.map((c) => c.toLowerCase()), ...extra,
+      kind: b.kind, name, price, grid: grid.map((c) => c.toLowerCase()), ...extra, photoData,
       base: isColor(b.base) ? b.base.toLowerCase() : '#ffffff',
       len: b.len === 'short' ? 'short' : 'long',
       place
@@ -257,10 +269,10 @@ function send(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(data));
 }
-function readBody(req) {
+function readBody(req, max = 30_000) {
   return new Promise((resolve, reject) => {
     let body = '';
-    req.on('data', (c) => { body += c; if (body.length > 30_000) { reject(new Error('big')); req.destroy(); } });
+    req.on('data', (c) => { body += c; if (body.length > max) { reject(new Error('big')); req.destroy(); } });
     req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
@@ -396,7 +408,7 @@ async function api(req, res, url) {
   if (req.method === 'GET' && url === '/api/shop')
     return send(res, 200, { items: shopData.order.map((id) => pubItem(shopData.items[id])) });
   if (req.method === 'POST' && url === '/api/create') {
-    const { def, error } = cleanDesign(await readBody(req));
+    const { def, error } = cleanDesign(await readBody(req, 260_000));
     if (error) return send(res, 400, { error });
     return withUser(key, async (u) => {
       if ((u.carrots || 0) < MAKE_COST) return send(res, 402, { error: `Нужно ${MAKE_COST} морковок` });
@@ -404,7 +416,9 @@ async function api(req, res, url) {
       if (Object.values(shopData.items).filter((i) => i.ownerKey === key).length >= MAX_PER_PLAYER)
         return send(res, 409, { error: `Можно сделать не больше ${MAX_PER_PLAYER} вещей` });
       const id = 'c_' + crypto.randomBytes(5).toString('hex');
-      const item = { id, ...def, owner: u.nick, ownerKey: key, at: Date.now() };
+      const { photoData, ...rest } = def;
+      for (const [k, v] of Object.entries(photoData || {})) await store.save(`photo:${id}:${k}`, { d: v });
+      const item = { id, ...rest, photos: Object.keys(photoData || {}).length ? Object.fromEntries(Object.keys(photoData).map((k) => [k, true])) : undefined, owner: u.nick, ownerKey: key, at: Date.now() };
       await withShop(async () => { shopData.items[id] = item; shopData.order.unshift(id); await store.save('shop', shopData); });
       u.carrots -= MAKE_COST;
       u.owned = [...(u.owned || []), id];
@@ -437,6 +451,14 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (url.startsWith('/api/')) return await api(req, res, url);
+    const ph = url.match(/^\/photo\/(c_[a-f0-9]+)\/(grid|back|left|right)$/);
+    if (ph) {
+      if (!shopData.items[ph[1]]?.photos?.[ph[2]]) { res.writeHead(404); return res.end('no'); }
+      const rec = await store.get(`photo:${ph[1]}:${ph[2]}`);
+      if (!rec?.d) { res.writeHead(404); return res.end('no'); }
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable' });
+      return res.end(Buffer.from(rec.d.split(',')[1], 'base64'));
+    }
     const name = url === '/' ? 'index.html' : url.slice(1);
     // файлы могут лежать рядом с server.js или в папке public
     const file = PAGES.includes(name) &&
@@ -480,7 +502,7 @@ const cleanState = (s) => ({ x: num(s?.x), y: num(s?.y), z: num(s?.z), yaw: num(
   lv: Math.max(1, Math.min(15, Math.round(num(s?.lv)) || 1)), rod: [0, 1, 2].includes(s?.rod) ? s.rod : 0, bite: s?.bite === true, cx: num(s?.cx), cz: num(s?.cz) });
 
 // морковка даётся, только если уровни пройдены по порядку
-const STAGES = [55, 92, 121, 157, 172, 206.5, 250]; // докуда надо дойти по оси z
+const STAGES = [55, 92, 121, 157, 172, 206.5, 243, 310.4]; // докуда надо дойти по оси z
 const MIN_RUN = 25_000; // быстрее пройти невозможно
 const progress = new Map(); // аккаунт -> { stage, start }
 function track(p, state) {
@@ -630,7 +652,7 @@ setInterval(() => {
 let botsApi = null;
 store.get('meta').then((m) => { if (m?.ids) meta = m; }).catch((e) => console.warn('Список ID не загрузился:', e.message))
   .then(() => store.get('shop')).then((d) => { if (d?.items) shopData = d; }).catch((e) => console.warn('Магазин не загрузился:', e.message)).then(() => {
-  botsApi = require('./bots')({ players, newId: () => nextId++, viewOf, broadcast, drop, cleanAvatar, shopItems: () => shopData.items });
+  botsApi = require('./bots')({ eventOn: eventActive, players, newId: () => nextId++, viewOf, broadcast, drop, cleanAvatar, shopItems: () => shopData.items });
   server.listen(PORT, () => {
     console.log(`Морковьблокс запущен на порту ${PORT}, хранилище: ${store.name}`);
     if (process.env.RENDER && store.name === 'file')

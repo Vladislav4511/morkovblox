@@ -54,6 +54,7 @@ const GameMenu = (() => {
       </div>
       <div class="gm-body" data-p="ctl" hidden>
         <label>Чувствительность камеры: <output></output><input type="range" min="0.2" max="3" step="0.1"></label>
+        <label>Громкость звука: <output class="vol-out"></output><input type="range" class="vol" min="0" max="100" step="10"></label>
         <h3>Расположение кнопок</h3>
         <p class="note">Нажми «Изменить», потом перетаскивай кнопки пальцем и меняй их размер ползунком.</p>
         <button type="button" class="big" data-a="edit">Изменить кнопки</button>
@@ -64,7 +65,8 @@ const GameMenu = (() => {
     bar.innerHTML = '<b>Кнопки</b><label>Размер <input type="range" min="0.5" max="1.8" step="0.05" value="1"></label><button type="button" data-a="editreset">Сбросить</button><button type="button" class="big" data-a="done">Готово</button>';
     root.append(el, bar);
     const $ = (s, p = el) => p.querySelector(s);
-    const list = $('.gm-players'), sens = $('input[type=range]', $('[data-p=ctl]')), sensOut = $('output');
+    const list = $('.gm-players'), sens = $('input[type=range]', $('[data-p=ctl]')), sensOut = $('output'), vol = $('.vol'), volOut = $('.vol-out');
+    let volTimer = 0;
     let layout = loadLayout(name), tick = 0, picked = null;
 
     const apply = () => {
@@ -97,6 +99,7 @@ const GameMenu = (() => {
     }
     function open() {
       sens.value = cfg.settings().sensitivity; sensOut.textContent = (+sens.value).toFixed(1);
+      vol.value = Sound.volume(); volOut.textContent = vol.value + '%';
       clearTimeout(closing); closing = 0; el.classList.remove('gm-out');
       show('main'); el.hidden = false; renderPlayers();
       clearInterval(tick); tick = setInterval(renderPlayers, 1000);
@@ -109,6 +112,10 @@ const GameMenu = (() => {
     }
     const hardClose = () => { clearTimeout(closing); closing = 0; el.classList.remove('gm-out'); el.hidden = true; clearInterval(tick); };
     el.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => show(b.dataset.t));
+    vol.oninput = () => { // выбрал громкость — сразу слышно, как звучит
+      Sound.setVolume(+vol.value); volOut.textContent = vol.value + '%';
+      clearTimeout(volTimer); volTimer = setTimeout(() => Sound.play('common'), 120);
+    };
     sens.oninput = () => { cfg.settings().sensitivity = +sens.value; sensOut.textContent = (+sens.value).toFixed(1); cfg.onSettings(); };
 
     /* --- редактор кнопок --- */

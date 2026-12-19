@@ -121,8 +121,7 @@ const ITEMS = [
   { slot: 'hat', id: 'ushanka', name: '🧢 Шапка-ушанка' },
   { slot: 'glasses', id: 'glasses', name: '😎 Читерские очки', shop: true },
   { slot: 'shirt', id: 'bear', name: '🐻 Чёрная футболка с мишкой', shop: true },
-  { slot: 'shirt', id: 'bee', name: '🐝 Футболка пчелки', shop: true },
-  { slot: 'pants', id: 'bee', name: '🐝 Штаны пчелки', shop: true }
+  { slot: 'suit', id: 'bee', name: '🐝 Костюм пчелки', shop: true }
 ];
 const PARTS = { head: 'Голова', torso: 'Туловище', arms: 'Руки', legs: 'Ноги' };
 
@@ -147,7 +146,7 @@ const MADE_ICON = { shirt: '👕', pants: '👖', acc: '🎩' };
 const catalogItems = () => [...ITEMS, ...Object.values(user.ownedItems || {}).map((d) => ({
   slot: d.kind, id: d.id, name: `${MADE_ICON[d.kind]} ${d.name}`, shop: true, custom: true }))];
 const toggle = (slot) => slot === 'hat' || slot === 'glasses';
-const worn = (it) => toggle(it.slot) ? user.avatar[it.slot] : user.avatar[it.slot] === it.id;
+const worn = (it) => it.slot === 'suit' ? user.avatar.shirt === it.id && user.avatar.pants === it.id : toggle(it.slot) ? user.avatar[it.slot] : user.avatar[it.slot] === it.id;
 
 function renderCatalog() {
   const a = user.avatar;
@@ -159,7 +158,8 @@ function renderCatalog() {
     btn.className = 'chip' + (worn(it) ? ' on' : '');
     btn.setAttribute('aria-pressed', worn(it));
     btn.onclick = () => {
-      if (toggle(it.slot)) a[it.slot] = !a[it.slot];
+      if (it.slot === 'suit') { const on = worn(it); a.shirt = on ? null : it.id; a.pants = on ? null : it.id; }
+      else if (toggle(it.slot)) a[it.slot] = !a[it.slot];
       else a[it.slot] = worn(it) ? null : it.id;
       renderCatalog(); changed();
     };

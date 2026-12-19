@@ -34,6 +34,7 @@ function createRenderer(canvas) {
   gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `
     precision mediump float; uniform vec3 color; varying float light;
     void main(){ gl_FragColor = vec4(color * light, 1.0); }`));
+  gl.bindAttribLocation(prog, 0, 'p'); gl.bindAttribLocation(prog, 1, 'n');
   gl.linkProgram(prog); gl.useProgram(prog);
 
   const data = [];
@@ -43,16 +44,93 @@ function createRenderer(canvas) {
     for (const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]])
       data.push(...n.map((x, i) => (x + a*u[i] + b*v[i]) / 2), ...n);
   }
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  const mainBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, mainBuf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
-  for (const [name, off] of [['p', 0], ['n', 12]]) {
-    const loc = gl.getAttribLocation(prog, name);
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 24, off);
-  }
+  const setupMain = () => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, mainBuf);
+    for (const [loc, off] of [[0, 0], [1, 12]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 24, off); }
+  };
+  setupMain();
   const U = {};
   for (const n of ['vp','pos','size','model','scale','joint','color']) U[n] = gl.getUniformLocation(prog, n);
   gl.enable(gl.DEPTH_TEST);
+
+  /* Наклейки: настоящие фото на одежде (одна текстура вместо сотен кубиков, поэтому без пикселей) */
+  const dprog = gl.createProgram();
+  gl.attachShader(dprog, shader(gl.VERTEX_SHADER, `
+    attribute vec2 q;
+    uniform mat4 vp; uniform vec3 dpos, ddim; uniform vec4 duv, model, joint; uniform float scale;
+    varying vec2 uv; varying float light;
+    void main(){
+      float u = q.x + 0.5;
+      uv = vec2(duv.x + (duv.y - duv.x) * u, 0.5 - q.y);
+      float lx = (u - 0.5) * ddim.x * (duv.z > 0.5 ? -1.0 : 1.0), ly = q.y * ddim.y;
+      vec3 v, m;
+      if (ddim.z < 0.5) { v = dpos + vec3(lx, ly, 0.0); m = vec3(0.0, 0.0, duv.w); }
+      else { v = dpos + vec3(0.0, ly, lx); m = vec3(duv.w, 0.0, 0.0); }
+      float c = cos(joint.y), s = sin(joint.y);
+      vec2 d = v.xy - joint.zw;
+      v.xy = joint.zw + vec2(c*d.x - s*d.y, s*d.x + c*d.y);
+      m.xy = vec2(c*m.x - s*m.y, s*m.x + c*m.y);
+      c = cos(joint.x); s = sin(joint.x);
+      float y = v.y - joint.w;
+      v = vec3(v.x, joint.w + c*y - s*v.z, s*y + c*v.z);
+      m = vec3(m.x, c*m.y - s*m.z, s*m.y + c*m.z);
+      v *= scale;
+      c = cos(model.w); s = sin(model.w);
+      v = vec3(c*v.x + s*v.z, v.y, -s*v.x + c*v.z) + model.xyz;
+      m = vec3(c*m.x + s*m.z, m.y, -s*m.x + c*m.z);
+      light = 0.66 + 0.38 * max(dot(m, normalize(vec3(0.35, 0.8, -0.3))), 0.0)
+                   + 0.14 * max(dot(m, normalize(vec3(-0.2, 0.2, 0.9))), 0.0);
+      gl_Position = vp * vec4(v, 1.0);
+    }`));
+  gl.attachShader(dprog, shader(gl.FRAGMENT_SHADER, `
+    precision mediump float; uniform sampler2D tex; varying vec2 uv; varying float light;
+    void main(){ vec4 c = texture2D(tex, uv); if (c.a < 0.5) discard; gl_FragColor = vec4(c.rgb * light, 1.0); }`));
+  gl.bindAttribLocation(dprog, 0, 'q');
+  gl.linkProgram(dprog);
+  const D = {};
+  for (const n of ['vp', 'dpos', 'ddim', 'duv', 'model', 'joint', 'scale', 'tex']) D[n] = gl.getUniformLocation(dprog, n);
+  const quadBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-.5, -.5, .5, -.5, .5, .5, -.5, -.5, .5, .5, -.5, .5]), gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, mainBuf);
+  let curVP = null, onTex = null;
+  const textures = new Map();
+  function texture(url) {
+    let t = textures.get(url);
+    if (t) return t.ready ? t.tex : null;
+    t = { tex: gl.createTexture(), ready: false };
+    textures.set(url, t);
+    const img = new Image();
+    img.onload = () => {
+      gl.bindTexture(gl.TEXTURE_2D, t.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      t.ready = true; onTex?.();
+    };
+    img.src = url;
+    return null;
+  }
+  function decal(b, x, y, z, yaw, scale, swing, roll) {
+    const tex = texture(b.tex);
+    if (!tex || !curVP) return;
+    gl.useProgram(dprog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.disableVertexAttribArray(1);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(D.tex, 0);
+    gl.uniformMatrix4fv(D.vp, false, curVP);
+    gl.uniform3fv(D.dpos, b.pos); gl.uniform3fv(D.ddim, b.dim); gl.uniform4fv(D.duv, b.uv);
+    gl.uniform4f(D.model, x, y, z, yaw); gl.uniform1f(D.scale, scale);
+    gl.uniform4f(D.joint, swing, roll, b.pivot?.[0] || 0, b.pivot?.[1] || 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.useProgram(prog); setupMain();
+  }
 
   const cache = {};
   const rgb = (h) => cache[h] ||= [1, 3, 5].map((i) => parseInt(h.slice(i, i+2), 16) / 255);
@@ -88,7 +166,8 @@ function createRenderer(canvas) {
       const m = [];
       for (let i = 0; i < 3; i++) m.push(fx * r[i], fy * u[i], A * f[i], f[i]);
       m.push(-fx * dot(r, eye), -fy * dot(u, eye), -A * dot(f, eye) + B, -dot(f, eye));
-      gl.uniformMatrix4fv(U.vp, false, new Float32Array(m));
+      curVP = new Float32Array(m);
+      gl.uniformMatrix4fv(U.vp, false, curVP);
       // перевод точки мира в координаты экрана (для подписей с никами)
       return (p) => {
         const v = [0, 1, 3].map((row) => m[row]*p[0] + m[4+row]*p[1] + m[8+row]*p[2] + m[12+row]);
@@ -99,10 +178,54 @@ function createRenderer(canvas) {
     // pose: углы рук и ног, spread — насколько руки разведены в стороны
     avatar(boxes, x, y, z, yaw, scale, pose) {
       for (const b of boxes)
-        box(b, x, y, z, yaw, scale, pose?.[b.limb] || 0, b.limb?.endsWith('a') ? b.side * (pose?.spread || 0) : 0);
-    }
+        (b.tex ? decal : box)(b, x, y, z, yaw, scale, pose?.[b.limb] || 0, b.limb?.endsWith('a') ? b.side * (pose?.spread || 0) : 0);
+    },
+    set onTexture(fn) { onTex = fn; }
   };
 }
+
+/* Старые вещи с фото были сжаты до сетки 16x16 (мозаика). Если в рисунке много оттенков, это фото:
+   растягиваем его гладко (как картинку), а не кубиками. Нарисованные узоры с парой цветов остаются пиксельными. */
+const smoothCache = new WeakMap();
+function smoothGrid(grid, cols) {
+  if (!Array.isArray(grid) || typeof document === 'undefined') return null;
+  if (smoothCache.has(grid)) return smoothCache.get(grid);
+  let url = null;
+  if (new Set(grid.filter(Boolean)).size >= 24) {
+    const rows = grid.length / cols;
+    let c = document.createElement('canvas'); c.width = cols; c.height = rows;
+    let g = c.getContext('2d');
+    const img = g.createImageData(cols, rows);
+    grid.forEach((col, i) => {
+      if (!col) return;
+      img.data.set([1, 3, 5].map((k) => parseInt(col.slice(k, k + 2), 16)).concat(255), i * 4);
+    });
+    g.putImageData(img, 0, 0);
+    for (let w = cols * 2; w <= 128; w *= 2) { // ступенями вдвое: получается гладче, чем одним прыжком
+      const n = document.createElement('canvas'); n.width = w; n.height = rows * w / cols;
+      const ng = n.getContext('2d'); ng.imageSmoothingEnabled = true; ng.imageSmoothingQuality = 'high';
+      ng.drawImage(c, 0, 0, n.width, n.height); c = n;
+    }
+    url = c.toDataURL('image/png');
+  }
+  smoothCache.set(grid, url);
+  return url;
+}
+const smoothDesign = (() => {
+  const cache = new WeakMap();
+  return (d) => {
+    if (!d) return d;
+    if (cache.has(d)) return cache.get(d);
+    const out = { ...d, photos: { ...(d.photos || {}) } };
+    for (const k of ['grid', 'back', 'left', 'right']) {
+      if (!d[k] || out.photos[k]) continue;
+      const url = smoothGrid(d[k], 16);
+      if (url) { out.photos[k] = url; out[k] = d[k].map(() => ''); }
+    }
+    cache.set(d, out);
+    return out;
+  };
+})();
 
 /* Персонаж Морковик: ступни на высоте 0, смотрит в сторону +z */
 function buildAvatar(a) {
@@ -170,14 +293,26 @@ function buildAvatar(a) {
     }
   }
   const back = (m) => m && m.back ? { ...m, grid: m.back } : null;
-  const madePants = a.pants && a.pants.startsWith('c_') ? designs[a.pants] : null;
+  // фото-наклейка на плоскость: axis 0 — смотрит вдоль z, 1 — вдоль x; u0..u1 — какая часть картинки; flip — зеркально
+  const decal = (url, cx, cy, cz, w, h, axis, facing, u0, u1, flip, extra) => out.push({ tex: url, pos: [cx, cy, cz], dim: [w, h, axis], uv: [u0, u1, flip ? 1 : 0, facing], ...extra });
+  // вертикальная плоскость спереди/сзади, берём кусок картинки c0..c1 (из 16 колонок), как это делает pix()
+  const front = (url, cx, cy, cz, w, h, mirror, c0, c1, extra) => {
+    const cw = w / 16, mid = (c0 + c1) / 2;
+    decal(url, mirror ? cx + w / 2 - mid * cw : cx - w / 2 + mid * cw, cy, cz, (c1 - c0) * cw, h, 0, mirror ? -1 : 1, c0 / 16, c1 / 16, mirror, extra);
+  };
+  const madePants = a.pants && a.pants.startsWith('c_') ? smoothDesign(designs[a.pants]) : null;
   if (a.pants && (madePants || !a.pants.startsWith('c_'))) {
     const c = madePants ? madePants.base : a.pants === 'bee' ? '#f6c619' : colors[a.pants], long = madePants ? madePants.len === 'long' : a.pants === 'jeans';
     for (const s of [-1, 1]) box(s*0.51, long ? 1.02 : 1.55, 0, 1.04, long ? 2 : 0.96, 1.06, c, leg(s));
     box(0, 2.14, 0, 2.06, 0.3, 1.06, c);
-    if (a.pants === 'bee') for (const y of [1.3, 1.75]) for (const s of [-1, 1]) box(s*0.51, y, 0, 1.07, 0.2, 1.09, '#1b1b1b', leg(s));
+    if (a.pants === 'bee') for (const y of [1.25, 1.7]) for (const s of [-1, 1]) box(s*0.51, y, 0, 1.07, 0.2, 1.09, '#1b1b1b', leg(s));
     if (madePants) {
       const top = 2.02, bottom = long ? 0.04 : 1.07, h = top - bottom;
+      const ph = madePants.photos || {}, cy = (top + bottom) / 2;
+      if (ph.grid) { front(ph.grid, 0, cy, 0.535, 2.06, h, false, 0, 8, leg(-1)); front(ph.grid, 0, cy, 0.535, 2.06, h, false, 8, 16, leg(1)); }
+      if (ph.back) { front(ph.back, 0, cy, -0.535, 2.06, h, true, 0, 8, leg(1)); front(ph.back, 0, cy, -0.535, 2.06, h, true, 8, 16, leg(-1)); }
+      if (ph.left) decal(ph.left, -1.033, cy, 0, 1.06, h, 1, -1, 0, 1, false, leg(-1));
+      if (ph.right) decal(ph.right, 1.033, cy, 0, 1.06, h, 1, 1, 0, 1, true, leg(1));
       pix(madePants, 0, (top + bottom) / 2, 0.545, 2.06, h, 0.03, leg(-1), false, 0, 8);
       pix(madePants, 0, (top + bottom) / 2, 0.545, 2.06, h, 0.03, leg(1), false, 8, 16);
       const bp = back(madePants);
@@ -189,20 +324,24 @@ function buildAvatar(a) {
       pixZ(madePants.right, 1.045, (top + bottom) / 2, 1.06, h, 0.03, leg(1), true);
     }
   }
-  const madeShirt = a.shirt && a.shirt.startsWith('c_') ? designs[a.shirt] : null;
+  const madeShirt = a.shirt && a.shirt.startsWith('c_') ? smoothDesign(designs[a.shirt]) : null;
   if (a.shirt) {
     const c = madeShirt ? madeShirt.base : a.shirt === 'bee' ? '#f6c619' : (colors[a.shirt] || '#cccccc');
     box(0, 3, 0, 2.08, 2.04, 1.08, c);
     for (const s of [-1, 1]) box(s*1.53, 3.62, 0, 1.06, 0.82, 1.08, c, arm(s));
     if (a.shirt === 'bee') {
-      for (const y of [2.45, 3.0, 3.55]) box(0, y, 0, 2.11, 0.22, 1.11, '#1b1b1b');
-      for (const s of [-1, 1]) { box(s*1.53, 3.45, 0, 1.09, 0.2, 1.11, '#1b1b1b', arm(s)); box(s*1.53, 3.85, 0, 1.09, 0.14, 1.11, '#1b1b1b', arm(s)); }
-      for (const s of [-1, 1]) { box(s*0.62, 3.9, -0.78, 0.8, 1.0, 0.08, '#bfe9ff'); box(s*0.62, 3.9, -0.82, 0.5, 0.7, 0.04, '#e8f7ff'); } // крылышки
+      for (const y of [2.25, 2.8, 3.35, 3.9]) box(0, y, 0, 2.11, 0.2, 1.11, '#1b1b1b');
+      for (const s of [-1, 1]) for (const y of [3.35, 3.9]) box(s*1.53, y, 0, 1.09, 0.2, 1.11, '#1b1b1b', arm(s));
     } else if (a.shirt === 'stripes') {
       for (const y of [2.5, 3.05, 3.6]) box(0, y, 0, 2.11, 0.2, 1.11, '#ffffff');
       for (const s of [-1, 1]) box(s*1.53, 3.55, 0, 1.09, 0.2, 1.11, '#ffffff', arm(s));
     } else if (a.shirt.startsWith('c_')) {
       if (madeShirt) {
+        const ph = madeShirt.photos || {};
+        if (ph.grid) front(ph.grid, 0, 3, 0.546, 1.9, 1.9, false, 0, 16);
+        if (ph.back) front(ph.back, 0, 3, -0.546, 1.9, 1.9, true, 0, 16);
+        if (ph.left) decal(ph.left, -2.066, 3.62, 0, 1.08, 0.82, 1, -1, 0, 1, false, arm(-1));
+        if (ph.right) decal(ph.right, 2.066, 3.62, 0, 1.08, 0.82, 1, 1, 0, 1, true, arm(1));
         pix(madeShirt, 0, 3, 0.555, 1.9, 1.9, 0.03);
         const bs = back(madeShirt);
         if (bs) pix(bs, 0, 3, -0.555, 1.9, 1.9, 0.03, undefined, true);
@@ -316,6 +455,7 @@ function buildAvatar(a) {
 function createAvatarView(canvas) {
   const r = createRenderer(canvas);
   if (!r) return null;
+  r.onTexture = () => draw();
   let boxes = [], yaw = -0.45;
   const stand = { pos: [0, -0.14, 0], size: [4.6, 0.24, 2.6], color: '#4fae62' };
   function draw() {
