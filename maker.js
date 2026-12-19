@@ -23,7 +23,7 @@ const Maker = (() => {
     const o = { grid: [...(faces.grid || Array(16 * baseRows()).fill(''))] };
     if (hasSides()) for (const k of ['back', 'left', 'right']) if (faces[k]?.some(Boolean)) o[k] = [...faces[k]];
     if (isAcc() && place() === 'ushanka' && faces.star?.some(Boolean)) o.star = [...faces.star];
-    if (!isAcc()) { const p = {}; for (const k of ['grid', 'back', 'left', 'right']) if (photos[k]) p[k] = photos[k]; if (Object.keys(p).length) o.photos = p; }
+    { const p = {}; for (const k of ['grid', 'back', 'left', 'right', 'star']) if (photos[k]) p[k] = photos[k]; if (Object.keys(p).length) o.photos = p; }
     return o;
   };
   const YAW = { grid: -0.4, back: Math.PI - 0.4, left: Math.PI / 2, right: -Math.PI / 2, star: -0.25 };
@@ -129,13 +129,13 @@ const Maker = (() => {
     if (!file) return;
     const img = new Image();
     img.onload = () => {
-      if (!isAcc()) { // одежда: кладём настоящее фото (без пикселей), его можно дорисовывать поверх клеточками
-        const S = 128, c = document.createElement('canvas'); c.width = S; c.height = S;
+      { // кладём настоящее фото (без пикселей), его можно дорисовывать поверх клеточками
+        const S = 128, SH = Math.round(S * R / N), c = document.createElement('canvas'); c.width = S; c.height = SH;
         const g = c.getContext('2d');
-        g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
+        g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, SH);
         g.imageSmoothingQuality = 'high';
-        const m = Math.min(img.width, img.height);
-        g.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, S, S);
+        const mw = Math.min(img.width, img.height * N / R), mh = mw * R / N;
+        g.drawImage(img, (img.width - mw) / 2, (img.height - mh) / 2, mw, mh, 0, 0, S, SH);
         let url = '';
         for (const q of [0.85, 0.7, 0.55, 0.4]) { url = c.toDataURL('image/jpeg', q); if (url.length <= 28_000) break; }
         URL.revokeObjectURL(img.src);

@@ -225,7 +225,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
   function obbyBrain(b) {
     const s = b.state;
     s.x = rnd(-1.5, 1.5); s.y = 0; s.z = rnd(-2, 2);
-    b.phase = 'warm'; b.wait = rnd(3, 12); b.idx = 0; b.cp = CP0; b.cpIdx = 0;
+    b.phase = 'warm'; b.wait = rnd(1, 5); b.idx = 0; b.cp = CP0; b.cpIdx = 0;
     const look = () => { s.yaw = rnd(-3, 3); };
     b.lane = rnd(-1.7, 1.7);
     const begin = () => {
@@ -234,7 +234,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
       if (st.m !== 'fly' && destBlocked(b, st)) { // место занято: встаём рядом, а не в очередь
         for (const dx of [0.9, -0.9, 1.8, -1.8, 2.6, -2.6]) { const alt = laneAt({ lane: dx }, st); if (alt.x !== st.x && !destBlocked(b, alt)) { st = alt; break; } }
       }
-      if (st.m !== 'fly' && destBlocked(b, st) && (b.dq = (b.dq || 0) + 1) < 12) { b.phase = 'pause'; b.wait = 0.3 + rnd(0, 0.5); return; }
+      if (st.m !== 'fly' && destBlocked(b, st) && (b.dq = (b.dq || 0) + 1) < 4) { b.phase = 'pause'; b.wait = 0.15 + rnd(0, 0.25); return; }
       b.dq = 0; b.dest = [st.x, st.y, st.z];
       const d = Math.hypot(st.x - s.x, st.z - s.z) || 0.1;
       const sp = st.m === 'fly' ? 10 : st.m === 'swim' ? 3.8 : st.m === 'slide' ? 10 : st.m === 'hop' ? 5.5 : 5.4;
@@ -270,7 +270,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
       }
       return false;
     };
-    const respawn = (to) => { s.x = to[0] + rnd(-0.6, 0.6); s.y = to[1]; s.z = to[2]; s.vy = 0; s.ground = true; s.moving = false; };
+    const respawn = (to) => { s.x = to[0] + (b.lane || 0) * 0.8 + rnd(-0.4, 0.4); s.y = to[1]; s.z = to[2]; s.vy = 0; s.ground = true; s.moving = false; };
     return (dt) => {
       b.wait -= dt;
       if (b.phase === 'warm') { // гуляет по стартовой площадке и прыгает
@@ -293,7 +293,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
           const p = place(st, b.from, Math.min(1, b.u + dt / b.dur));
           if (blockedAt(b, p[0], p[1], p[2])) {
             b.blkN = (b.blkN || 0) + 1; s.moving = false;
-            if (b.blkN > 14) b.noBlock = true; else { b.phase = 'pause'; b.wait = 0.25 + rnd(0, 0.3); return; }
+            if (b.blkN > 4) b.noBlock = true; else { b.phase = 'pause'; b.wait = 0.15 + rnd(0, 0.2); return; }
           }
         }
         b.u += dt / b.dur;
@@ -328,7 +328,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
         }
         s.y = ny; s.vy = -b.fv;
         if (s.y < b.cp[1] - 9) { // вернулся на последний чекпоинт
-          respawn(b.cp); b.fallT = 0; b.phase = 'pause'; b.wait = rnd(0.8, 2.5);
+          respawn(b.cp); b.fallT = 0; b.phase = 'pause'; b.wait = rnd(0.2, 0.9);
           // шаг, с которого продолжить: ближайший после чекпоинта
           while (b.idx > 0 && !(ROUTE[b.idx - 1].cp)) b.idx--;
           if (b.cp === CP0) b.idx = 0;
@@ -336,7 +336,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
       } else if (b.phase === 'win') { // прошёл всё: радуется
         if (s.ground && chance(dt * 1.2)) { s.vy = 8; s.ground = false; }
         if (!s.ground) { s.vy -= 24 * dt; s.y += s.vy * dt; if (s.y <= -9) { s.y = -9; s.vy = 0; s.ground = true; } }
-        if (b.wait <= 0) { if (chance(0.5)) b.leaveSoon = true; else { respawn(CP0); b.cp = CP0; b.idx = 0; b.phase = 'warm'; b.wait = rnd(3, 8); } }
+        if (b.wait <= 0) { if (chance(0.5)) b.leaveSoon = true; else { respawn(CP0); b.cp = CP0; b.idx = 0; b.phase = 'warm'; b.wait = rnd(1, 4); } }
       }
     };
   }
@@ -344,11 +344,11 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
   /* ---------- Рыбалка: рыбки продаются, удочка прокачивается ---------- */
   const rodPrice = (lv) => 50 * 2 ** (lv - 1);
   function rollCatch(lv) {
-    const r = Math.random(), yellow = Math.min(0.2, 0.012 + 0.012 * lv);
-    if (r < yellow) return 230;
-    if (r < yellow + 0.1) return pick([0, 3]); // мусор
-    const q = Math.random();
-    return q < 0.5 ? 25 : q < 0.82 ? 60 : 120;
+    const t = Math.min(1, (lv - 1) / 7), u = Math.max(0, (lv - 8) / 7);
+    const junk = lv <= 8 ? 55 - 35 * t : 20 - 12 * u, com = lv <= 8 ? 30 + 18 * t : 48 - 26 * u, r = Math.random() * 100;
+    if (r < junk) return pick([0, 3]);
+    if (r < junk + com) { const q = Math.random(); return q < 0.5 ? 25 : q < 0.82 ? 60 : 120; }
+    return chance(0.35) ? 300 : 230;
   }
 
   /* ---------- Вход и выход ---------- */

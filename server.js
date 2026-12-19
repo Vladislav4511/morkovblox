@@ -153,9 +153,10 @@ function cleanDesign(b) {
   }
   // настоящие фото на одежде (не пиксели): отдельные картинки, их отдаёт /photo/...
   const photoData = {};
-  if (b.photos != null && b.kind !== 'acc') {
+  if (b.photos != null && (b.kind !== 'acc' || ['cap', 'ushanka', 'glasses'].includes(place))) {
     if (typeof b.photos !== 'object') return { error: 'Фото не подходит' };
-    for (const k of ['grid', 'back', 'left', 'right']) {
+    for (const k of ['grid', 'back', 'left', 'right', 'star']) {
+      if (k === 'star' && place !== 'ushanka') continue;
       const v = b.photos[k];
       if (v == null) continue;
       if (typeof v !== 'string' || v.length > 30_000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v)) return { error: 'Фото не подходит' };
@@ -201,7 +202,7 @@ const hashPassword = async (password, salt) => (await scrypt(password, salt, 64)
 const userKey = (nick) => 'user:' + nick.toLowerCase();
 /* ---------- Рыбалка: рубли, улов и удочка ---------- */
 const FISH = {
-  karas: { name: 'Карась', price: 25 }, okun: { name: 'Окунь', price: 60 }, shchuka: { name: 'Щука', price: 120 }, yellow: { name: 'Жёлтая рыба', price: 230 },
+  karas: { name: 'Карась', price: 25 }, okun: { name: 'Окунь', price: 60 }, shchuka: { name: 'Щука', price: 120 }, yellow: { name: 'Жёлтая рыба', price: 230 }, carp: { name: 'Карп', price: 300 },
   boot: { name: 'Ботинок', price: 0 }, pack: { name: 'Пакет', price: 3 }
 };
 const MAX_ROD = 15;
@@ -211,12 +212,19 @@ const fishView = (u) => {
   const rod = Math.min(MAX_ROD, Math.max(1, f.rod || 1));
   return { rub: f.rub || 0, bag: f.bag || {}, rod, price: rod < MAX_ROD ? rodPrice(rod) : null };
 };
-// чем выше уровень удочки, тем чаще окунь и щука и реже мусор
+// шансы (%) мусор / обычные / редкие: с уровня 1 до 8 растут обычные и редкие, дальше — в основном редкие
+const lerp = (a, b, t) => a + (b - a) * t;
+function tiers(level) {
+  const A = [55, 30, 15], B = [20, 48, 32], C = [8, 22, 70];
+  const [p, q, t] = level <= 8 ? [A, B, (level - 1) / 7] : [B, C, (level - 8) / 7];
+  return [0, 1, 2].map((k) => lerp(p[k], q[k], t));
+}
 function rollFish(level) {
-  const w = { karas: 40, okun: 14 + 3 * level, shchuka: 2 + 2.2 * level, yellow: 0.8 + 1.2 * level, boot: Math.max(2, 16 - 2 * level), pack: Math.max(2, 12 - 1.5 * level) };
-  let n = Math.random() * Object.values(w).reduce((a, b) => a + b, 0);
-  for (const [name, weight] of Object.entries(w)) if ((n -= weight) < 0) return name;
-  return 'karas';
+  const [junk, common] = tiers(level), r = Math.random() * 100;
+  const pickW = (w) => { let n = Math.random() * Object.values(w).reduce((a, b) => a + b, 0); for (const [k, v] of Object.entries(w)) if ((n -= v) < 0) return k; return Object.keys(w)[0]; };
+  if (r < junk) return pickW({ boot: 1, pack: 1 });
+  if (r < junk + common) return pickW({ karas: 40, okun: 14 + 3 * level, shchuka: 2 + 2.2 * level });
+  return pickW({ yellow: 65, carp: 35 });
 }
 
 const publicUser = (u) => ({
@@ -451,7 +459,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (url.startsWith('/api/')) return await api(req, res, url);
-    const ph = url.match(/^\/photo\/(c_[a-f0-9]+)\/(grid|back|left|right)$/);
+    const ph = url.match(/^\/photo\/(c_[a-f0-9]+)\/(grid|back|left|right|star)$/);
     if (ph) {
       if (!shopData.items[ph[1]]?.photos?.[ph[2]]) { res.writeHead(404); return res.end('no'); }
       const rec = await store.get(`photo:${ph[1]}:${ph[2]}`);
@@ -459,10 +467,10 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable' });
       return res.end(Buffer.from(rec.d.split(',')[1], 'base64'));
     }
-    if (url === '/img/obby.jpg' || url === '/img/fish.jpg') {
-      const f = path.join(__dirname, url.slice(1));
-      if (!fs.existsSync(f)) { res.writeHead(404); return res.end('no'); }
-      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
+    if (url === '/pic-obby.jpg' || url === '/pic-fish.jpg') {
+      const f = [path.join(__dirname, url.slice(1)), path.join(__dirname, 'public', url.slice(1))].find((p) => fs.existsSync(p));
+      if (!f) { res.writeHead(404); return res.end('no'); }
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600' });
       return fs.createReadStream(f).pipe(res);
     }
     const name = url === '/' ? 'index.html' : url.slice(1);

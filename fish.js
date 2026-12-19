@@ -4,10 +4,10 @@ const Fishing = (() => {
   const root = $('#fishing'), canvas = $('#fworld'), tags = $('#ftags'), loader = $('#floader');
   const SCALE = 0.34, HALF = 0.4, SPEED = 5.2, LOADING = 3000, NAME_DISTANCE = 9, CAST = 5;
   const NPC = { x: 0, z: -2.3 };
-  const NAMES = { karas: 'Карась', okun: 'Окунь', shchuka: 'Щука', yellow: 'Жёлтая рыба', boot: 'Ботинок', pack: 'Пакет' };
-  const RARE = { yellow: true }; // остальное — обычной редкости
-  const ICONS = { karas: '🐟', okun: '🐡', shchuka: '🦈', yellow: '🐠', boot: '👢', pack: '🛍️' };
-  const PRICES = { karas: 25, okun: 60, shchuka: 120, yellow: 230, boot: 0, pack: 3 };
+  const NAMES = { karas: 'Карась', okun: 'Окунь', shchuka: 'Щука', yellow: 'Жёлтая рыба', carp: 'Карп', boot: 'Ботинок', pack: 'Пакет' };
+  const RARE = { yellow: true, carp: true }; // остальное — обычной редкости
+  const ICONS = { karas: '🐟', okun: '🐡', shchuka: '🦈', yellow: '🐠', carp: '🎏', boot: '👢', pack: '🛍️' };
+  const PRICES = { karas: 25, okun: 60, shchuka: 120, yellow: 230, carp: 300, boot: 0, pack: 3 };
 
   /* ---------- Мир ---------- */
   const world = [];

@@ -231,5 +231,5 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 /* картинки игр — настоящие рисунки */
 .art.pic{background-size:cover;background-position:center;background-repeat:no-repeat}
 .art.pic::before,.art.pic::after{content:none}
-.art.obby{background-image:url(/img/obby.jpg)}
-.art.fishp{background-image:url(/img/fish.jpg)}
+.art.obby{background-image:url(/pic-obby.jpg)}
+.art.fishp{background-image:url(/pic-fish.jpg)}

@@ -219,9 +219,9 @@ const smoothDesign = (() => {
     if (!d) return d;
     if (cache.has(d)) return cache.get(d);
     const out = { ...d, photos: { ...(d.photos || {}) } };
-    for (const k of ['grid', 'back', 'left', 'right']) {
+    for (const k of ['grid', 'back', 'left', 'right', 'star']) {
       if (!d[k] || out.photos[k]) continue;
-      const url = smoothGrid(d[k], 16);
+      const url = smoothGrid(d[k], k === 'star' ? 8 : 16);
       if (url) { out.photos[k] = url; out[k] = d[k].map(() => ''); }
     }
     cache.set(d, out);
@@ -396,7 +396,8 @@ function buildAvatar(a) {
     box(0, 5.42, 0.8, 0.18, 0.18, 0.04, '#d8333a');
   }
   for (const part of out.slice(from)) part.head = true;
-  const madeAcc = a.acc ? designs[a.acc] : null;
+  const madeAcc = a.acc ? smoothDesign(designs[a.acc]) : null;
+  const aph = madeAcc?.photos || {};
   if (madeAcc) {
     from = out.length;
     const rowsOf = madeAcc.grid.length / 16;
@@ -413,6 +414,10 @@ function buildAvatar(a) {
       const bk = back(madeAcc); if (bk) pix(bk, 0, 5.46, -0.735, 1.44, 0.48, 0.03, undefined, true);
       pixZ(madeAcc.left, -0.735, 5.46, 1.44, 0.48, 0.03, undefined, false);
       pixZ(madeAcc.right, 0.735, 5.46, 1.44, 0.48, 0.03, undefined, true);
+      if (aph.grid) front(aph.grid, 0, 5.46, 0.755, 1.44, 0.48, false, 0, 16);
+      if (aph.back) front(aph.back, 0, 5.46, -0.755, 1.44, 0.48, true, 0, 16);
+      if (aph.left) decal(aph.left, -0.755, 5.46, 0, 1.44, 0.48, 1, -1, 0, 1, false);
+      if (aph.right) decal(aph.right, 0.755, 5.46, 0, 1.44, 0.48, 1, 1, 0, 1, true);
     } else if (P === 'ushanka') {
       const fur = '#e8dcc4';
       box(0, 5.43, 0, 1.46, 0.42, 1.46, bc);
@@ -424,7 +429,12 @@ function buildAvatar(a) {
       const bk = back(madeAcc); if (bk) pix(bk, 0, 5.43, -0.745, 1.46, 0.42, 0.03, undefined, true);
       pixZ(madeAcc.left, -0.762, 5.43, 1.46, 0.42, 0.03, undefined, false);
       pixZ(madeAcc.right, 0.762, 5.43, 1.46, 0.42, 0.03, undefined, true);
-      if (madeAcc.star && madeAcc.star.some(Boolean)) {
+      if (aph.grid) front(aph.grid, 0, 5.43, 0.765, 1.46, 0.42, false, 0, 16);
+      if (aph.back) front(aph.back, 0, 5.43, -0.765, 1.46, 0.42, true, 0, 16);
+      if (aph.left) decal(aph.left, -0.782, 5.43, 0, 1.46, 0.42, 1, -1, 0, 1, false);
+      if (aph.right) decal(aph.right, 0.782, 5.43, 0, 1.46, 0.42, 1, 1, 0, 1, true);
+      if (aph.star) decal(aph.star, 0, 5.43, 0.825, 0.4, 0.4, 0, 1, 0, 1, false);
+      else if (madeAcc.star && madeAcc.star.some(Boolean)) {
         const g = madeAcc.star, cw = 0.4 / 8; // своя картинка вместо звёздочки
         for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (g[r * 8 + c]) box(-0.2 + (c + 0.5) * cw, 5.63 - (r + 0.5) * cw, 0.8, cw, cw, 0.04, g[r * 8 + c]);
       } else box(0, 5.43, 0.8, 0.18, 0.18, 0.04, '#d8333a');
@@ -436,6 +446,7 @@ function buildAvatar(a) {
       // очки сидят на глазах: середина нарисованного совпадает с уровнем глаз
       const h = 1.4 * 6 / 16, ch = h / rowsOf, mid = (first + last + 1) / 2;
       pix(madeAcc, 0, 4.86 - h / 2 + mid * ch, 0.7, 1.4, h, 0.07);
+      if (aph.grid) front(aph.grid, 0, 4.86 - h / 2 + mid * ch, 0.745, 1.4, h, false, 0, 16);
     } else if (madeAcc.place === 'hat') {
       // головной убор не висит в воздухе: нижний нарисованный ряд касается головы
       const h = 0.75, ch = h / rowsOf;
