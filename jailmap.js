@@ -194,5 +194,5 @@ const JailMap = (() => {
   const inToilet = (p) => p.x > 6 && p.x < 26 && p.z > -14 && p.z < -2 && p.y > -1;
 
   return { free, solids, decor, doors, doorBoxes, allSolids, CELLS, CELL_SPAWN, COP_SPAWN, MENU, N, adj, edges, step, sees, inToilet, HALF, HEIGHT, H, MH,
-    hit, SPEED: 6, COP_SPEED: 6 };
+    hit, SPEED: 6, COP_SPEED: 5.2 };
 })();

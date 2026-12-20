@@ -104,7 +104,7 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
     const S = servers.get(p.room.slice(5));
     if (!S) return;
     if (m.type === 'catch' && S.phase === 'round' && p.jrole === 'cop') {
-      const near = (q) => Math.hypot(q.state.x - p.state.x, q.state.z - p.state.z) <= 4.2 && Math.abs(q.state.y - p.state.y) <= 2.2;
+      const near = (q) => Math.hypot(q.state.x - p.state.x, q.state.z - p.state.z) <= 2.4 && Math.abs(q.state.y - p.state.y) <= 1.8;
       let v = [...players.values()].find((q) => q.id === m.id);
       if (!v || v.room !== S.room || v.jrole !== 'bandit' || !near(v)) {
         // запас на задержку сети: берём ближайшего бандита рядом
@@ -322,9 +322,9 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
         hold = 0;
         if (Math.abs(vis.state.y - b.y) > 1.2) { // он на другом уровне (канализация): идём по дорожкам
           if (!path.length) { const from = nodeNear(b), to = nodeNear(vis.state); if (from && to && from !== to) { path = route(from, to); goalFrom = from; } }
-          if (path.length) { follow(dt, Map_.SPEED); return; }
+          if (path.length) { follow(dt, Map_.COP_SPEED); return; }
         }
-        path = []; go(vis.state.x - b.x, vis.state.z - b.z, Map_.SPEED, dt);
+        path = []; go(vis.state.x - b.x, vis.state.z - b.z, Map_.COP_SPEED, dt);
         return;
       }
       sinceSeen += dt;
@@ -339,7 +339,7 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
         path = route(from, 'e2'); goalFrom = from; target = ['s1', 's2', 's3'].sort(() => Math.random() - 0.5);
       }
       if (hold > 0 || path.length) {
-        if (follow(dt, Map_.SPEED * 0.85) && !path.length) {
+        if (follow(dt, Map_.COP_SPEED * 0.85) && !path.length) {
           if (toiletCheck === 'go' && Array.isArray(target) && target.length) { // проверяем кабинки по очереди
             const next = target.shift(), from = nodeNear(b);
             const e = pick([next === 's1' ? 'e1' : next === 's2' ? 'e2' : 'e3']);
