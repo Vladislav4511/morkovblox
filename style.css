@@ -273,3 +273,9 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 #jscare .mouth{left:96px;top:170px;width:68px;height:30px;background:#400;border:5px solid #000;border-radius:6px 6px 30px 30px}
 #jscare .body{left:20px;top:215px;width:220px;height:90px;background:#1f48a8;border-radius:20px 20px 0 0}
 .gm-code{align-self:center;background:#0006;color:#fff;border:2px solid #fff6;border-radius:10px;padding:8px 12px;font-weight:900;font-family:monospace;letter-spacing:.06em}
+/* плитки игр поменьше: три в ряд, Тюряга справа от Рыбалки */
+.tiles{flex-wrap:nowrap;gap:10px;overflow-x:auto}
+.tile{width:calc((100% - 20px) / 3);min-width:0;flex:1 1 0;padding:6px 6px 10px;gap:4px;border-radius:14px}
+.tile .art{height:78px}
+.tile b{font-size:.9rem;line-height:1.1}
+.tile small{font-size:.72rem}

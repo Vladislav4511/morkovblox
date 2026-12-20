@@ -152,8 +152,8 @@ const Jail = (() => {
     actKind = null; actTarget = null;
     if (scene === 'jail' && inRound()) {
       if (role() === 'cop') {
-        let best = 2.4, tg = null;
-        for (const [id, o] of others) if (o.role === 'bandit' && Math.abs(o.y - me.y) < 1.8) { const d = Math.hypot(o.x - me.x, o.z - me.z); if (d < best) { best = d; tg = id; } }
+        let best = 3.2, tg = null;
+        for (const [id, o] of others) if (o.role === 'bandit' && Math.abs(o.y - me.y) < 2.2) { const d = Math.hypot(o.x - me.x, o.z - me.z); if (d < best) { best = d; tg = id; } }
         if (tg !== null) { actKind = 'catch'; actTarget = tg; }
       }
       if (!actKind) {

@@ -159,8 +159,12 @@ const JailMap = (() => {
     if (me.ground && jump) { me.vy = JUMP; me.ground = false; }
     me.vy -= GRAVITY * dt;
     for (const [axis, i, delta] of [['x', 0, vx * dt], ['z', 2, vz * dt]]) {
+      if (!delta) continue;
       me[axis] += delta;
-      for (const b of list) if (hit(me, b) && !(b.pos[1] + b.size[1] / 2 - me.y <= 0.15 && me.vy <= 0.5)) { me[axis] = b.pos[i] - Math.sign(delta) * (b.size[i] / 2 + HALF); me.bump = true; }
+      for (const b of list) if (hit(me, b) && !(b.pos[1] + b.size[1] / 2 - me.y <= 0.15 && me.vy <= 0.5) && Math.abs(me[axis] - delta - b.pos[i]) >= b.size[i] / 2 + HALF - 0.01) {
+        const s = b.pos[i] - Math.sign(delta) * (b.size[i] / 2 + HALF);
+        if (Math.abs(s - (me[axis] - delta)) <= Math.abs(delta) + 0.02) { me[axis] = s; me.bump = true; }
+      }
     }
     const prevY = me.y;
     me.y += me.vy * dt; me.ground = false;
@@ -190,5 +194,5 @@ const JailMap = (() => {
   const inToilet = (p) => p.x > 6 && p.x < 26 && p.z > -14 && p.z < -2 && p.y > -1;
 
   return { free, solids, decor, doors, doorBoxes, allSolids, CELLS, CELL_SPAWN, COP_SPAWN, MENU, N, adj, edges, step, sees, inToilet, HALF, HEIGHT, H, MH,
-    hit, SPEED: 6, COP_SPEED: 6.4 };
+    hit, SPEED: 6, COP_SPEED: 6 };
 })();
