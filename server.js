@@ -7,7 +7,7 @@ const scrypt = promisify(crypto.scrypt);
 
 const PORT = process.env.PORT || 3000;
 // Только эти файлы отдаются браузеру
-const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js', 'maker.js', 'sound.js', 'gamemenu.js'];
+const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js', 'maker.js', 'sound.js', 'gamemenu.js', 'jailmap.js', 'jailgame.js'];
 // убираем пробелы, кавычки и «ИМЯ=», если они попали в значение при копировании
 const env = (name) => (process.env[name] || '').trim()
   .replace(new RegExp('^' + name + '\\s*=\\s*'), '').replace(/^["']|["']$/g, '').trim();
@@ -212,14 +212,15 @@ const fishView = (u) => {
   const rod = Math.min(MAX_ROD, Math.max(1, f.rod || 1));
   return { rub: f.rub || 0, bag: f.bag || {}, rod, price: rod < MAX_ROD ? rodPrice(rod) : null };
 };
-// шансы (%) мусор / обычные / редкие: с уровня 1 до 8 растут обычные и редкие, дальше — в основном редкие
+// шансы (%) мусор / обычные / редкие: с уровня 1 до 10 растут обычные и редкие, после 10 — в основном редкие
 const lerp = (a, b, t) => a + (b - a) * t;
 function tiers(level) {
-  const A = [55, 30, 15], B = [20, 48, 32], C = [8, 22, 70];
-  const [p, q, t] = level <= 8 ? [A, B, (level - 1) / 7] : [B, C, (level - 8) / 7];
+  const A = [55, 30, 15], B = [20, 50, 30], C = [8, 22, 70];
+  const [p, q, t] = level <= 10 ? [A, B, (level - 1) / 9] : [B, C, (level - 10) / 5];
   return [0, 1, 2].map((k) => lerp(p[k], q[k], t));
 }
 function rollFish(level) {
+  if (process.env.FISH_FORCE) return process.env.FISH_FORCE;
   const [junk, common] = tiers(level), r = Math.random() * 100;
   const pickW = (w) => { let n = Math.random() * Object.values(w).reduce((a, b) => a + b, 0); for (const [k, v] of Object.entries(w)) if ((n -= v) < 0) return k; return Object.keys(w)[0]; };
   if (r < junk) return pickW({ boot: 1, pack: 1 });
@@ -329,7 +330,7 @@ async function api(req, res, url) {
   // сколько людей сейчас в игре (без обращения к базе)
   if (req.method === 'GET' && url === '/api/online') {
     const count = (room) => [...players.values()].filter((p) => p.room === room).length;
-    return send(res, 200, { obby: count('obby'), fish: count('fish') });
+    return send(res, 200, { obby: count('obby'), fish: count('fish'), jail: jail ? jail.count() : 0 });
   }
 
   const session = await auth(req.headers.authorization);
@@ -371,10 +372,12 @@ async function api(req, res, url) {
       return send(res, 200, { ok: true });
     }
     if (url === '/api/admin/reset') { // тихо выкидывает всех из выбранного плейса, без сообщений
-      const room = body.room === 'obby' || body.room === 'fish' ? body.room : null;
+      const room = body.room === 'obby' || body.room === 'fish' || body.room === 'jail' ? body.room : null;
+      if (room === 'jail') { const n = jail ? [...players.values()].filter((o) => !o.bot && jail.active(o)).length : 0; jail?.reset(); return send(res, 200, { ok: true, kicked: n }); }
       const n = [...players.values()].filter((o) => !o.bot && (!room || o.room === room)).length;
       kick((o) => !room || o.room === room);
-      botsApi?.cooldown(room, 3 * 60_000); // боты тоже уходят и какое-то время не заходят
+      if (!room) jail?.reset();
+      botsApi?.cooldown(room, 8_000); // боты тоже уходят и какое-то время не заходят
       return send(res, 200, { ok: true, kicked: n });
     }
     return send(res, 404, { error: 'Не найдено' });
@@ -467,7 +470,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable' });
       return res.end(Buffer.from(rec.d.split(',')[1], 'base64'));
     }
-    if (url === '/pic-obby.jpg' || url === '/pic-fish.jpg') {
+    if (url === '/pic-obby.jpg' || url === '/pic-fish.jpg' || url === '/pic-jail.jpg') {
       const f = [path.join(__dirname, url.slice(1)), path.join(__dirname, 'public', url.slice(1))].find((p) => fs.existsSync(p));
       if (!f) { res.writeHead(404); return res.end('no'); }
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600' });
@@ -506,7 +509,7 @@ const broadcast = (data, except, room) => { for (const [s, o] of players) if (s 
 
 function drop(socket, code) {
   const p = players.get(socket);
-  if (p) { players.delete(socket); stopCast(p.key); broadcast({ type: 'leave', id: p.id }, null, p.room); }
+  if (p) { players.delete(socket); stopCast(p.key); broadcast({ type: 'leave', id: p.id }, null, p.room); if (jail?.active(p)) jail.onLeave(p); }
   if (code && !socket.destroyed) socket.end(frame(8, Buffer.from([code >> 8, code & 255])));
   else socket.destroy();
 }
@@ -597,25 +600,28 @@ async function onMessage(socket, m) {
   const p = players.get(socket);
   if ((m.type === 'state' || m.type === 'win') && p) {
     p.state = cleanState(m.state); p.dirty = true;
-    if (p.room === 'fish') return;
+    if (p.room !== 'obby') return;
     track(p, p.state);
     if (m.type === 'win') await reward(socket, p);
     return;
   }
   if (p && p.room === 'fish') return fishMessage(socket, p, m);
+  if (p && jail?.active(p)) return jail.onMessage(socket, p, m);
   if (m.type !== 'join' || p || socket.joining) return;
   socket.joining = true;
   const session = await auth(m.token);
   if (!session || socket.destroyed || [...players.values()].filter((o) => !o.bot).length >= 40) return drop(socket, 4003);
   const { user, key } = session;
   for (const [other, o] of players) if (o.key === key) drop(other, 4001);
-  const room = m.room === 'fish' ? 'fish' : 'obby';
+  const room = m.room === 'fish' ? 'fish' : m.room === 'jail' && jail ? jail.assign().room : 'obby';
   const me = { id: nextId++, joined: Date.now(), key, room, nick: user.nick, avatar: cleanAvatar(user.avatar, user.owned), state: cleanState(m.state) };
   const view = viewOf;
+  if (room.startsWith('jail:')) { me.jrole = 'wait'; me.socket = socket; me.state = { ...me.state, x: 62 + Math.random() * 16, y: 0, z: -7 + Math.random() * 14 }; }
   sendWs(socket, { type: 'welcome', id: me.id, now: Date.now(), fishing: fishView(user),
-    players: [...players.values()].filter((o) => o.room === room).map(view) });
+    players: [...players.values()].filter((o) => o.room === room).map(view), jail: room.startsWith('jail:') ? jail.snapshot(jail.assignByRoom(room)) : undefined });
   broadcast({ type: 'join', player: view(me) }, null, room);
   players.set(socket, me);
+  if (room.startsWith('jail:')) setTimeout(() => jail.assignByRoom(room) && broadcast(jail.snapshot(jail.assignByRoom(room)), null, room), 50);
 }
 
 server.on('upgrade', (req, socket) => {
@@ -663,10 +669,11 @@ setInterval(() => {
   }
 }, 66).unref();
 
-let botsApi = null;
+let botsApi = null, jail = null;
 store.get('meta').then((m) => { if (m?.ids) meta = m; }).catch((e) => console.warn('Список ID не загрузился:', e.message))
   .then(() => store.get('shop')).then((d) => { if (d?.items) shopData = d; }).catch((e) => console.warn('Магазин не загрузился:', e.message)).then(() => {
   botsApi = require('./bots')({ eventOn: eventActive, players, newId: () => nextId++, viewOf, broadcast, drop, cleanAvatar, shopItems: () => shopData.items });
+  jail = require('./jail')({ players, newId: () => nextId++, sendWs, broadcast, drop, cleanAvatar, makeBotAvatar: botsApi.makeAvatar, makeBotName: botsApi.makeName, freeBotName: botsApi.freeName });
   server.listen(PORT, () => {
     console.log(`Морковьблокс запущен на порту ${PORT}, хранилище: ${store.name}`);
     if (process.env.RENDER && store.name === 'file')

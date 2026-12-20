@@ -162,12 +162,14 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
   const CP0 = [0, 0, -1];
 
   // препятствия: красные блоки, рыбки, крутящаяся палка — боты их пережидают
-  const HALF = 0.36, MARGIN = 0.3;
-  const hitBox = (x, y, z, bx) => Math.abs(x - bx.pos[0]) < HALF + MARGIN + bx.size[0] / 2 && Math.abs(z - bx.pos[2]) < HALF + MARGIN + bx.size[2] / 2
+  const HALF = 0.36, MARGIN = 0.3, MAXW = 0.9; // дольше 0.9 с бот не ждёт
+  const hitBox = (x, y, z, bx) => Math.abs(x - bx.pos[0]) < HALF + (tight ? 0.02 : MARGIN) + bx.size[0] / 2 && Math.abs(z - bx.pos[2]) < HALF + (tight ? 0.02 : MARGIN) + bx.size[2] / 2
     && y < bx.pos[1] + bx.size[1] / 2 + 0.2 && y + 1.8 > bx.pos[1] - bx.size[1] / 2;
-  function hazard(x, y, z, t) {
+  let tight = false;
+  function hazard(x, y, z, t, hit) {
+    tight = !!hit;
     if (Level.still.some((bx) => hitBox(x, y, z, bx)) || Level.air.some((bx) => hitBox(x, y, z, bx))) return true;
-    for (const dt of [-0.18, 0, 0.18]) { // у игроков картинка чуть запаздывает, берём запас по времени
+    for (const dt of hit ? [0] : [-0.25, 0, 0.25]) { // у игроков картинка чуть запаздывает, берём запас по времени
       const tt = t + dt;
       if (Level.moverBoxes(tt).some((bx) => hitBox(x, y, z, bx)) || Level.fishBoxes(tt).some((bx) => hitBox(x, y, z, bx))) return true;
       const sp = Level.spinner, a = Level.spinnerAngle(tt), dx = x - sp.x, dz = z - sp.z;
@@ -181,16 +183,16 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
   // ищем момент, когда весь шаг пройдёт без столкновений (стены, рыбки, палка)
   function plan(st, from, dur) {
     const t0 = Date.now() / 1000;
-    for (let delay = 0; delay <= 30; delay += 0.15) {
-      if (delay > 0 && hazard(from[0], from[1], from[2], t0 + delay - 0.15)) return -1; // даже стоять на месте нельзя
+    for (let delay = 0; delay <= MAXW; delay += 0.1) {
+      if (delay > 0 && hazard(from[0], from[1], from[2], t0 + delay - 0.1)) return 0; // стоять нельзя — идём сразу
       let ok = true;
       for (let u = 0; u <= 1.001; u += 0.06 / dur) {
         const p = place(st, from, Math.min(1, u));
         if (hazard(p[0], p[1], p[2], t0 + delay + u * dur)) { ok = false; break; }
       }
-      if (ok) return delay + 0.1;
+      if (ok) return delay;
     }
-    return -1;
+    return 0; // окна нет — не думаем, идём сразу (если заденет, респаун)
   }
 
   const leg = (st, from, dur, t0) => {
@@ -200,12 +202,12 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
   // прыжок в озеро и заплыв между рыбками планируем вместе: ждём на берегу, пока найдётся дорожка
   function planChain(st1, st2, from, dur1) {
     const t0 = Date.now() / 1000, mid = [st1.x, st1.y, st1.z];
-    for (let delay = 0; delay <= 40; delay += 0.15) {
-      if (delay > 0 && hazard(from[0], from[1], from[2], t0 + delay - 0.15)) return null;
+    for (let delay = 0; delay <= MAXW; delay += 0.1) {
+      if (delay > 0 && hazard(from[0], from[1], from[2], t0 + delay - 0.1)) return null;
       if (!leg(st1, from, dur1, t0 + delay)) continue;
-      for (const dx of [0, 2, -2, 3.5, -3.5, 1, -1]) {
+      for (const dx of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
         const alt = { ...st2, x: st2.x + dx }, dd = Math.hypot(alt.x - mid[0], alt.z - mid[2]) / 3.8;
-        if (leg(alt, mid, dd, t0 + delay + dur1)) return { h: delay + 0.1, dx };
+        if (leg(alt, mid, dd, t0 + delay + dur1)) return { h: delay, dx };
       }
     }
     return null;
@@ -231,10 +233,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
     const begin = () => {
       let st = laneAt(b, ROUTE[b.idx]);
       b.from = [s.x, s.y, s.z]; b.u = 0;
-      if (st.m !== 'fly' && destBlocked(b, st)) { // место занято: встаём рядом, а не в очередь
-        for (const dx of [0.9, -0.9, 1.8, -1.8, 2.6, -2.6]) { const alt = laneAt({ lane: dx }, st); if (alt.x !== st.x && !destBlocked(b, alt)) { st = alt; break; } }
-      }
-      if (st.m !== 'fly' && destBlocked(b, st) && (b.dq = (b.dq || 0) + 1) < 4) { b.phase = 'pause'; b.wait = 0.15 + rnd(0, 0.25); return; }
+      b.ox = 0; b.oz = 0;
       b.dq = 0; b.dest = [st.x, st.y, st.z];
       const d = Math.hypot(st.x - s.x, st.z - s.z) || 0.1;
       const sp = st.m === 'fly' ? 10 : st.m === 'swim' ? 3.8 : st.m === 'slide' ? 10 : st.m === 'hop' ? 5.5 : 5.4;
@@ -249,12 +248,12 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
           const nxt = ROUTE[b.idx + 1];
           if (st.m === 'hop' && nxt?.m === 'swim') {
             const r = planChain(st, nxt, b.from, b.dur);
-            if (r) { h = r.h; b.chainDx = r.dx; } else h = -1;
+            if (r) { h = r.h; b.chainDx = r.dx; } else h = 0;
           } else if (st.m === 'swim' && b.chainDx !== undefined) { // дорожку уже выбрали вместе с прыжком
             const alt = { ...st, x: st.x + b.chainDx }; b.dur = Math.hypot(alt.x - b.from[0], alt.z - b.from[2]) / 3.8; st = alt; b.chainDx = undefined; h = 0;
             s.yaw = Math.atan2(st.x - s.x, st.z - s.z);
           } else h = plan(st, b.from, b.dur);
-          if (h < 0) { b.tries = (b.tries || 0) + 1; if (b.tries < 25) { b.phase = 'pause'; b.wait = 1.2; return; } b.fall = true; b.tries = 0; } else { b.hold = h; b.tries = 0; }
+          b.hold = Math.max(0, h);
         }
       } else if (b.idx <= 12 && st.m === 'hop') b.fall = chance(0.03);
       if (st.m === 'swim') b.chainDx = undefined;
@@ -289,22 +288,22 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
       } else if (b.phase === 'step') {
         const st = b.st;
         if (b.hold > 0) { b.hold -= dt; s.moving = false; return; }
-        if (st.m !== 'fly' && !b.noBlock && (st.m === 'walk' || b.u === 0)) { // впереди кто-то стоит: ждём и перепланируем путь
-          const p = place(st, b.from, Math.min(1, b.u + dt / b.dur));
-          if (blockedAt(b, p[0], p[1], p[2])) {
-            b.blkN = (b.blkN || 0) + 1; s.moving = false;
-            if (b.blkN > 4) b.noBlock = true; else { b.phase = 'pause'; b.wait = 0.15 + rnd(0, 0.2); return; }
-          }
-        }
         b.u += dt / b.dur;
         const u = Math.min(1, b.u);
-        s.x = b.from[0] + (st.x - b.from[0]) * u; s.z = b.from[2] + (st.z - b.from[2]) * u;
+        s.x = b.from[0] + (st.x - b.from[0]) * u + (b.ox || 0); s.z = b.from[2] + (st.z - b.from[2]) * u + (b.oz || 0);
         const baseY = b.from[1] + (st.y - b.from[1]) * u;
         if (st.m === 'hop') { s.y = baseY + 1.6 * 4 * u * (1 - u); s.vy = 12.8 * (1 - 2 * u); s.ground = false; }
         else if (st.m === 'fly') { s.y = baseY; s.vy = 0; s.ground = false; }
         else if (st.m === 'swim') { s.y = st.y + Math.sin(b.u * 9) * 0.05; s.vy = 0; s.ground = false; }
         else { s.y = baseY; s.vy = 0; s.ground = true; }
         s.moving = true;
+        // задел красное или рыбку — как у игрока: назад на чекпоинт
+        if (b.idx > 12 && st.m !== 'fly' && !st.pad && hazard(s.x, s.y, s.z, Date.now() / 1000, true)) {
+          respawn(b.cp); b.phase = 'pause'; b.wait = rnd(0.3, 0.8); s.moving = false;
+          while (b.idx > 0 && !(ROUTE[b.idx - 1].cp)) b.idx--;
+          if (b.cp === CP0) b.idx = 0;
+          return;
+        }
         if (b.fall && u > 0.5 && trySlip()) { b.phase = 'fall'; b.fv = 0; b.fallT = 0; }
         else if (b.fall && u > 0.5) b.fall = false; // сорваться негде (рядом красное) — ошибки не будет
         else if (u >= 1) {
@@ -312,7 +311,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
           if (st.cp) { b.cp = [st.x, st.y, st.z - 0.5]; }
           b.idx++; b.blkN = 0; b.noBlock = false;
           if (b.idx >= ROUTE.length) { b.phase = 'win'; b.wait = rnd(3, 6); s.moving = false; }
-          else { b.phase = 'pause'; b.wait = st.nopause ? 0 : (st.wait ?? 0) + rnd(0.05, ROUTE[b.idx].m === 'hop' ? 1.2 : 0.35); if (chance(0.06)) look(); }
+          else { b.phase = 'pause'; b.wait = st.nopause ? 0 : (st.wait ?? 0) + rnd(0.0, ROUTE[b.idx].m === 'hop' ? 0.3 : 0.1); if (chance(0.06)) look(); }
         }
       } else if (b.phase === 'fall') {
         s.x += (b.dx || 0) * dt; s.ground = false; s.moving = true; b.fallT = (b.fallT || 0) + dt;
@@ -344,8 +343,8 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
   /* ---------- Рыбалка: рыбки продаются, удочка прокачивается ---------- */
   const rodPrice = (lv) => 50 * 2 ** (lv - 1);
   function rollCatch(lv) {
-    const t = Math.min(1, (lv - 1) / 7), u = Math.max(0, (lv - 8) / 7);
-    const junk = lv <= 8 ? 55 - 35 * t : 20 - 12 * u, com = lv <= 8 ? 30 + 18 * t : 48 - 26 * u, r = Math.random() * 100;
+    const t = Math.min(1, (lv - 1) / 9), u = Math.max(0, (lv - 10) / 5);
+    const junk = lv <= 10 ? 55 - 35 * t : 20 - 12 * u, com = lv <= 10 ? 30 + 20 * t : 50 - 28 * u, r = Math.random() * 100;
     if (r < junk) return pick([0, 3]);
     if (r < junk + com) { const q = Math.random(); return q < 0.5 ? 25 : q < 0.82 ? 60 : 120; }
     return chance(0.35) ? 300 : 230;
@@ -375,6 +374,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
     for (const r of ROOMS) want[r] = chance(0.05) ? 0 : Math.max(1, Math.min(30, want[r] + pick([-4, -2, -1, 0, 1, 2, 3, 5, 6])));
   }, 90_000).unref();
 
+  const refillUntil = { obby: 0, fish: 0 };
   const nextJoin = { obby: Date.now() + rnd(2, 20) * 1000, fish: Date.now() + rnd(8, 40) * 1000 };
   setInterval(() => {
     const now = Date.now();
@@ -386,28 +386,37 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
       const mine = [...bots].filter((b) => b.room === r).length;
       if (now < sleepUntil[r] || now < nextJoin[r]) continue;
       if (mine < want[r] && countIn(r) < 45) join(r);
-      nextJoin[r] = now + rnd(6, 40) * 1000 / (process.env.BOT_TEST ? 20 : 1); // заходят по одному, не толпой
+      nextJoin[r] = now + (now < refillUntil[r] ? rnd(1.2, 4) * 1000 : rnd(6, 40) * 1000 / (process.env.BOT_TEST ? 20 : 1)); // после сброса сервера боты быстро заходят заново; // заходят по одному, не толпой
     }
   }, 1000).unref();
 
   // стоящие на старте боты мягко расходятся, чтобы не стоять друг в друге
-  function separate(list) {
-    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-      const a = list[i].state, c = list[j].state;
-      if (Math.abs(a.y - c.y) > 1.4) continue;
-      let dx = c.x - a.x, dz = c.z - a.z, d = Math.hypot(dx, dz);
-      if (d >= 0.75) continue;
-      if (d < 0.01) { dx = Math.random() - 0.5; dz = Math.random() - 0.5; d = Math.hypot(dx, dz) || 1; }
-      const k = Math.min(0.75 - d, 0.12) / 2 / d;
-      a.x -= dx * k; a.z -= dz * k; c.x += dx * k; c.z += dz * k;
+  // мягкая физика: боты не накладываются друг на друга и на игроков, при этом не ждут и не стоят в очереди
+  const onFloor = (x, y, z) => Level.solids.some((bx) => Math.abs(bx.pos[1] + bx.size[1] / 2 - y) < 0.35 && Math.abs(x - bx.pos[0]) <= bx.size[0] / 2 - 0.15 && Math.abs(z - bx.pos[2]) <= bx.size[2] / 2 - 0.15);
+  function separate(list, humans) {
+    const D = 0.8;
+    for (let i = 0; i < list.length; i++) {
+      const A = list[i], a = A.state;
+      if (!a.ground || A.phase === 'fall') continue;
+      const push = (c, w) => {
+        if (Math.abs(a.y - c.y) > 1.4) return;
+        let dx = a.x - c.x, dz = a.z - c.z, d = Math.hypot(dx, dz);
+        if (d >= D) return;
+        if (d < 0.01) { dx = Math.random() - 0.5; dz = Math.random() - 0.5; d = Math.hypot(dx, dz) || 1; }
+        const m = (D - d) * w, nx = a.x + dx / d * m, nz = a.z + dz / d * m;
+        if (!onFloor(nx, a.y, nz) || Math.hypot((A.ox || 0) + nx - a.x, (A.oz || 0) + nz - a.z) > 0.9) return;
+        A.ox = (A.ox || 0) + nx - a.x; A.oz = (A.oz || 0) + nz - a.z; a.x = nx; a.z = nz;
+      };
+      for (let j = 0; j < list.length; j++) if (j !== i) push(list[j].state, 0.5);
+      for (const h of humans) push(h, 1);
     }
   }
   let last = Date.now();
   setInterval(() => {
     const now = Date.now(), dt = Math.min(0.2, (now - last) / 1000); last = now;
     for (const b of bots) { if (players.has(b.socket)) { b.tick(dt); b.dirty = true; } }
-    separate([...bots].filter((b) => b.room === 'obby' && (b.phase === 'warm' || b.phase === 'win' || (b.phase === 'pause' && (b.idx <= 13 || ROUTE[b.idx - 1]?.cp)))));
+    separate([...bots].filter((o) => o.room === 'obby'), [...players.values()].filter((p) => !p.bot && p.room === 'obby' && p.state).map((p) => p.state));
   }, 66).unref();
 
-  return { cooldown(room, ms) { for (const r of room ? [room] : ROOMS) sleepUntil[r] = Date.now() + ms; } };
+  return { makeAvatar, makeName, freeName: (n) => usedNames.delete(n), cooldown(room, ms) { for (const r of room ? [room] : ROOMS) { sleepUntil[r] = Date.now() + ms; refillUntil[r] = Date.now() + ms + 120_000; want[r] = Math.max(want[r], Math.floor(rnd(6, 16))); } } };
 };

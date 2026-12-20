@@ -48,6 +48,7 @@ const GameMenu = (() => {
         <div class="gm-buttons">
           <button type="button" class="big" data-a="resume">▶ Продолжить игру</button>
           <button type="button" class="big ghost" data-a="quit">Выйти из игры</button>
+          <span class="gm-code" hidden></span>
         </div>
         <h3>Игроки на сервере</h3>
         <div class="gm-players"></div>
@@ -103,6 +104,7 @@ const GameMenu = (() => {
       sens.value = cfg.settings().sensitivity; sensOut.textContent = (+sens.value).toFixed(1);
       vol.value = Sound.volume(); volOut.textContent = vol.value + '%';
       clearTimeout(closing); closing = 0; el.classList.remove('gm-out');
+      { const cb = $('.gm-code'); const code = cfg.code?.(); cb.hidden = !code; cb.textContent = code || ''; }
       show('main'); el.hidden = false; renderPlayers();
       clearInterval(tick); tick = setInterval(renderPlayers, 1000);
     }

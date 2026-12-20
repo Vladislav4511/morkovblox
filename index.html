@@ -49,6 +49,11 @@
         <b>Рыбалка</b>
         <small class="online" data-game="fish">…</small>
       </button>
+      <button type="button" id="openJail" class="tile">
+        <span class="art pic jailp" aria-hidden="true"></span>
+        <b>Тюряга и Бандиты</b>
+        <small class="online" data-game="jail">…</small>
+      </button>
     </div>
   </main>
 
@@ -108,6 +113,17 @@
   </div>
 </section>
 
+<section id="jailpage" class="sheet" hidden>
+  <div class="card">
+    <button type="button" class="close" data-close="jailpage" aria-label="Закрыть">✕</button>
+    <span class="art pic jailp big-art" aria-hidden="true"></span>
+    <div class="title"><span class="icon" aria-hidden="true">🚔</span><h2>Тюряга и Бандиты</h2></div>
+    <p>Один игрок — полицейский, остальные — бандиты. Бандиты прячутся в тюрьме, полицейский их ищет. Нужно минимум 3 игрока, в игре до 7.</p>
+    <p class="online" data-game="jail">…</p>
+    <button type="button" class="big" id="playJail">▶ Играть</button>
+  </div>
+</section>
+
 <section id="shop" class="sheet" hidden>
   <div class="card">
     <button type="button" class="close" data-close="shop" aria-label="Закрыть">✕</button>
@@ -135,6 +151,7 @@
     <div class="tabs">
       <button type="button" data-reset="obby">Обби</button>
       <button type="button" data-reset="fish">Рыбалка</button>
+      <button type="button" data-reset="jail">Тюряга</button>
       <button type="button" data-reset="all">Оба</button>
     </div>
     <p class="note">Вещь, которая не подходит, банится в магазине: у админа рядом с каждой вещью игроков есть кнопка 🚫.</p>
@@ -203,6 +220,27 @@
   </div>
 </section>
 
+<section id="jail" hidden>
+  <canvas id="jworld"></canvas>
+  <div id="jtags"></div>
+  <button type="button" id="jgear" aria-label="Настройки игры">⚙️</button>
+  <div id="jhud"><b id="jtimer"></b></div>
+  <b id="jcode" hidden></b>
+  <div id="jbanner" hidden></div>
+  <div id="jend" hidden></div>
+  <div id="jroul" hidden><small>Полицейский:</small><b id="jrname"></b></div>
+  <div id="jscare" hidden><div class="cop"><i class="cap"></i><i class="face"></i><i class="eye l"></i><i class="eye r"></i><i class="brow l"></i><i class="brow r"></i><i class="mouth"></i><i class="body"></i></div><b>ПОЙМАЛ!</b></div>
+  <div id="jhot" hidden><div class="slot"><i>⛓️</i></div></div>
+  <div id="jstick" aria-label="Джойстик"><i id="jknob"></i></div>
+  <button type="button" id="jjump">Прыжок</button>
+  <button type="button" id="jact" hidden></button>
+  <div id="jloader" hidden>
+    <span class="logo"><i></i>Морковь<b>блокс</b></span>
+    <p id="jloaderText"></p>
+    <span class="track"><span id="jbar"></span></span>
+  </div>
+</section>
+
 <section id="fishing" hidden>
   <canvas id="fworld"></canvas>
   <div id="ftags"></div>
@@ -247,7 +285,9 @@
 <script src="/level.js"></script>
 <script src="/sound.js"></script>
 <script src="/gamemenu.js"></script>
+<script src="/jailmap.js"></script>
 <script src="/game.js"></script>
+<script src="/jailgame.js"></script>
 <script src="/fish.js"></script>
 <script src="/maker.js"></script>
 <script src="/app.js"></script>

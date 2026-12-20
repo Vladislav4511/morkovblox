@@ -57,7 +57,7 @@ $('#authForm').onsubmit = async (e) => {
 };
 
 function showAuth() {
-  Obby.stop(); Fishing.stop();
+  Obby.stop(); Fishing.stop(); Jail.stop();
   token = null; user = null; storage.set(null);
   setTheme('light');
   $('#game').hidden = true;
@@ -326,6 +326,21 @@ $('#playFish').onclick = () => {
   });
 };
 
+$('#openJail').onclick = () => { $('#jailpage').hidden = false; showOnline(); };
+$('#playJail').onclick = () => {
+  flush();
+  $('#jailpage').hidden = true;
+  Jail.start({
+    token, nick: user.nick, avatar: av(), settings: user.settings, notify: toast,
+    onStop: () => setTimeout(showOnline, 500),
+    onSettings() {
+      $('#sens').value = user.settings.sensitivity;
+      $('#sensOut').textContent = (+user.settings.sensitivity).toFixed(1);
+      save({ settings: user.settings });
+    }
+  });
+};
+
 /* ---------- Настройки ---------- */
 $('#sens').oninput = (e) => {
   user.settings.sensitivity = +e.target.value;
@@ -377,7 +392,7 @@ $('#admBan').onclick = () => {
 };
 $('#admUnban').onclick = () => { const t = $('#admTarget').value.trim(); if (t) admin('unban', { target: t }, (r) => `Разбанен: ${r.nick}`); };
 $$('[data-reset]').forEach((b) => b.onclick = () => {
-  const room = b.dataset.reset, name = { obby: 'Обби', fish: 'Рыбалки', all: 'обоих плейсов' }[room];
+  const room = b.dataset.reset, name = { obby: 'Обби', fish: 'Рыбалки', jail: 'Тюряги', all: 'всех плейсов' }[room];
   if (confirm(`Выкинуть всех игроков из ${name}?`)) admin('reset', { room }, (r) => `Выкинуто игроков: ${r.kicked}`);
 });
 $('#admGive').onclick = () => {

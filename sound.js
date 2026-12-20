@@ -37,6 +37,8 @@ const Sound = (() => {
     // чекпоинт: две весёлые ноты, новый уровень: три и звон
     checkpoint(a) { tone(a, 784, 0, 0.14, 'triangle', 0.2); tone(a, 1175, 0.12, 0.3, 'triangle', 0.2); },
     level(a) { tone(a, 523, 0, 0.14, 'triangle', 0.2); tone(a, 659, 0.12, 0.14, 'triangle', 0.2); tone(a, 784, 0.24, 0.14, 'triangle', 0.2); tone(a, 1047, 0.36, 0.5, 'triangle', 0.22); tone(a, 2093, 0.4, 0.3, 'sine', 0.06); },
+    // скример: резкий низкий удар и визг
+    scare(a) { tone(a, 70, 0, 0.9, 'sawtooth', 0.4, 40); tone(a, 1500, 0, 0.5, 'square', 0.22, 300); tone(a, 220, 0.05, 0.8, 'sawtooth', 0.25, 90); },
     click(a) { tone(a, 500, 0, 0.06, 'square', 0.06); }
   };
   function play(name) {
@@ -46,5 +48,21 @@ const Sound = (() => {
   }
   // на телефоне звук разрешают только после касания: разбудим при первом нажатии
   addEventListener('pointerdown', () => { if (enabled()) audio(); }, { once: true });
-  return { play, enabled, setEnabled, volume, setVolume };
+  // тревожная музыка: низкий пульс и вой сирены; играет, пока вызвана tense(true)
+  let tenseTimer = 0, beat = 0;
+  function tense(on) {
+    clearInterval(tenseTimer); tenseTimer = 0;
+    if (!on) return;
+    const go = () => {
+      if (!enabled()) return;
+      const a = audio(); if (!a) return;
+      tone(a, 55, 0, 0.35, 'sawtooth', 0.22, 48);
+      if (beat % 2 === 0) tone(a, 110, 0.02, 0.2, 'square', 0.07, 104);
+      if (beat % 8 === 0) { tone(a, 440, 0, 1.6, 'sawtooth', 0.05, 660); tone(a, 466, 0, 1.6, 'sawtooth', 0.05, 700); }
+      if (beat % 8 === 4) { tone(a, 660, 0, 1.6, 'sawtooth', 0.05, 440); tone(a, 700, 0, 1.6, 'sawtooth', 0.05, 466); }
+      beat++;
+    };
+    beat = 0; go(); tenseTimer = setInterval(go, 420);
+  }
+  return { play, enabled, setEnabled, volume, setVolume, tense };
 })();

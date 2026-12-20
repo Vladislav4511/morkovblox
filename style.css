@@ -233,3 +233,43 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 .art.pic::before,.art.pic::after{content:none}
 .art.obby{background-image:url(/pic-obby.jpg)}
 .art.fishp{background-image:url(/pic-fish.jpg)}
+
+.art.jailp{background-image:url(/pic-jail.jpg)}
+/* Тюряга */
+#jail{position:fixed;inset:0;z-index:10;background:#15171c;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+#jworld{width:100%;height:100%;display:block;touch-action:none}
+#jtags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#jtags span{position:absolute;left:0;top:0;background:#0008;color:#fff;font-weight:700;font-size:.8rem;padding:1px 7px;border-radius:6px;white-space:nowrap}
+#jgear{position:absolute;left:12px;top:12px;font-size:1.4rem;width:48px;height:48px;padding:0;z-index:3}
+#jhud{position:absolute;top:14px;left:50%;transform:translateX(-50%);pointer-events:none;text-align:center}
+#jtimer{display:inline-block;background:#000a;color:#fff;border-radius:10px;padding:4px 16px;font-size:1.2rem}
+#jtimer:empty{display:none}
+#jtimer.tense{background:#a4121acc;animation:tense .6s infinite alternate}
+@keyframes tense{from{transform:scale(1)}to{transform:scale(1.12)}}
+#jbanner,#jend{position:absolute;left:50%;top:32%;transform:translate(-50%,-50%);background:#000b;color:#fff;font-size:1.8rem;font-weight:900;padding:10px 26px;border-radius:14px;pointer-events:none;text-align:center;z-index:2}
+#jroul{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#000c;color:#fff;border-radius:18px;padding:16px 34px;text-align:center;z-index:2;min-width:240px}
+#jroul small{display:block;opacity:.8;font-size:1rem}
+#jrname{display:block;font-size:2rem;margin-top:6px}
+#jrname.win{color:#ffd23f;animation:tense .4s infinite alternate}
+#jstick{position:absolute;left:22px;bottom:22px;width:124px;height:124px;border-radius:50%;background:#fff3;border:3px solid #fff9;display:grid;place-items:center;touch-action:none}
+#jknob{width:52px;height:52px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0005;pointer-events:none}
+#jjump{position:absolute;right:22px;bottom:34px;width:100px;height:100px;border-radius:50%;background:#f4781fdd;border:3px solid #fff;color:#fff;touch-action:none}
+#jact{position:absolute;right:140px;bottom:64px;min-width:90px;height:64px;border-radius:32px;background:#2c6bd8e6;border:3px solid #fff;color:#fff;font-weight:900;padding:0 16px;touch-action:none}
+#jhot{position:absolute;left:50%;bottom:14px;transform:translateX(-50%)}
+#jhot .slot{width:64px;height:64px;border-radius:14px;background:#000a;border:3px solid #ffd23f;display:grid;place-items:center;font-size:2rem}
+#jloader{position:absolute;inset:0;z-index:5;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+#jbar{display:block;height:100%;width:100%;background:var(--accent);transform-origin:left;animation:load 3s linear forwards}
+#jscare{position:absolute;inset:0;z-index:6;background:#7d0000;display:grid;place-items:center;animation:shake .08s infinite}
+#jscare b{position:absolute;bottom:8%;color:#fff;font-size:3rem;text-shadow:0 0 18px #000}
+@keyframes shake{0%{transform:translate(6px,-4px)}50%{transform:translate(-6px,5px)}100%{transform:translate(4px,6px)}}
+#jscare .cop{position:relative;width:260px;height:300px;transform:scale(1.5)}
+#jscare .cop i{position:absolute;display:block}
+#jscare .face{left:60px;top:70px;width:140px;height:140px;background:#f6d02b;border-radius:10px}
+#jscare .cap{left:40px;top:20px;width:180px;height:70px;background:#16285c;border-radius:14px 14px 4px 4px;box-shadow:0 38px 0 -8px #0d1a40}
+#jscare .eye{top:112px;width:26px;height:26px;background:#fff;border:4px solid #000;border-radius:50%}
+#jscare .eye.l{left:86px}#jscare .eye.r{left:148px}
+#jscare .brow{top:96px;width:36px;height:8px;background:#000}
+#jscare .brow.l{left:82px;transform:rotate(22deg)}#jscare .brow.r{left:142px;transform:rotate(-22deg)}
+#jscare .mouth{left:96px;top:170px;width:68px;height:30px;background:#400;border:5px solid #000;border-radius:6px 6px 30px 30px}
+#jscare .body{left:20px;top:215px;width:220px;height:90px;background:#1f48a8;border-radius:20px 20px 0 0}
+.gm-code{align-self:center;background:#0006;color:#fff;border:2px solid #fff6;border-radius:10px;padding:8px 12px;font-weight:900;font-family:monospace;letter-spacing:.06em}
