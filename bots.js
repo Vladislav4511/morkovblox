@@ -368,10 +368,10 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
     if (players.get(b.socket) === b) drop(b.socket);
   }
 
-  // сколько ботов хотим в комнате сейчас: от 0 (редко) до 30
+  // сколько ботов хотим в комнате сейчас: от 0 (редко) до 56
   const want = process.env.BOT_TEST ? { obby: 6, fish: 6 } : { obby: Math.floor(rnd(4, 18)), fish: Math.floor(rnd(4, 18)) };
   setInterval(() => {
-    for (const r of ROOMS) want[r] = chance(0.05) ? 0 : Math.max(1, Math.min(30, want[r] + pick([-4, -2, -1, 0, 1, 2, 3, 5, 6])));
+    for (const r of ROOMS) want[r] = chance(0.05) ? 0 : Math.max(1, Math.min(56, want[r] + pick([-4, -2, -1, 0, 1, 2, 3, 5, 6])));
   }, 90_000).unref();
 
   const refillUntil = { obby: 0, fish: 0 };
@@ -385,7 +385,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
     for (const r of ROOMS) {
       const mine = [...bots].filter((b) => b.room === r).length;
       if (now < sleepUntil[r] || now < nextJoin[r]) continue;
-      if (mine < want[r] && countIn(r) < 45) join(r);
+      if (mine < want[r] && countIn(r) < 52) join(r);
       nextJoin[r] = now + (now < refillUntil[r] ? rnd(1.2, 4) * 1000 : rnd(6, 40) * 1000 / (process.env.BOT_TEST ? 20 : 1)); // после сброса сервера боты быстро заходят заново; // заходят по одному, не толпой
     }
   }, 1000).unref();

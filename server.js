@@ -610,10 +610,14 @@ async function onMessage(socket, m) {
   if (m.type !== 'join' || p || socket.joining) return;
   socket.joining = true;
   const session = await auth(m.token);
-  if (!session || socket.destroyed || [...players.values()].filter((o) => !o.bot).length >= 40) return drop(socket, 4003);
+  if (!session || socket.destroyed || [...players.values()].filter((o) => !o.bot).length >= 300) return drop(socket, 4003);
   const { user, key } = session;
   for (const [other, o] of players) if (o.key === key) drop(other, 4001);
   const room = m.room === 'fish' ? 'fish' : m.room === 'jail' && jail ? jail.assign().room : 'obby';
+  if (room === 'obby' || room === 'fish') { // в комнате до 56 игроков: если занято ботами, один уступает место
+    const inRoom = [...players.entries()].filter(([, o]) => o.room === room);
+    if (inRoom.length >= 56) { const bot = inRoom.find(([, o]) => o.bot); if (bot) drop(bot[0], 4000); else return drop(socket, 4003); }
+  }
   const me = { id: nextId++, joined: Date.now(), key, room, nick: user.nick, avatar: cleanAvatar(user.avatar, user.owned), state: cleanState(m.state) };
   const view = viewOf;
   if (room.startsWith('jail:')) { me.jrole = 'wait'; me.socket = socket; me.state = { ...me.state, x: 62 + Math.random() * 16, y: 0, z: -7 + Math.random() * 14 }; }
