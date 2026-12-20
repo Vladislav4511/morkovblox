@@ -5,8 +5,8 @@ const Map_ = new Function(fs.readFileSync(path.join(__dirname, 'jailmap.js'), 'u
 
 module.exports = function createJail({ players, newId, sendWs, broadcast, drop, cleanAvatar, makeBotAvatar, makeBotName, freeBotName }) {
   const FAST = !!process.env.JAIL_FAST;
-  const T = FAST ? { count: 3000, roulette: 3500, round: 50_000, tense: 20_000, end: 3500, botJoin: 1200 }
-    : { count: 30_000, roulette: 6000, round: 240_000, tense: 80_000, end: 6000, botJoin: 9000 };
+  const T = FAST ? { count: 3000, roulette: 3500, mapsel: 2500, round: 50_000, tense: 20_000, end: 3500, botJoin: 1200 }
+    : { count: 30_000, roulette: 6000, mapsel: 4000, round: 240_000, tense: 80_000, end: 6000, botJoin: 9000 };
   const NEED = 3, MAXP = 7;
   const rnd = (a, b) => a + Math.random() * (b - a);
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -27,7 +27,7 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
   const inRound = (S, p) => S.phase === 'round' && (p.jrole === 'cop' || p.jrole === 'bandit');
 
   function create() {
-    const S = { code: newCode(), phase: 'lobby', until: 0, doors: Map_.doors.map(() => false), tense: false, result: null, cop: null, spawns: {}, want: Math.floor(rnd(3, 7)), nextBot: Date.now() + 2000, emptySince: 0, names: [], pick: null };
+    const S = { code: newCode(), phase: 'lobby', until: 0, doors: Map_.doors.map(() => false), tense: false, result: null, cop: null, map: 'prison', spawns: {}, want: Math.floor(rnd(3, 7)), nextBot: Date.now() + 2000, emptySince: 0, names: [], pick: null };
     S.room = 'jail:' + S.code;
     servers.set(S.code, S);
     return S;
@@ -43,7 +43,7 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
   function snapshot(S) {
     const roles = {};
     for (const p of membersOf(S)) roles[p.id] = p.jrole || 'wait';
-    return { type: 'jail', code: S.code, phase: S.phase, until: S.until, now: Date.now(), cop: S.cop, tense: S.tense, doors: S.doors, need: NEED, roles,
+    return { type: 'jail', code: S.code, phase: S.phase, until: S.until, now: Date.now(), cop: S.cop, map: S.map, tense: S.tense, doors: S.doors, need: NEED, roles,
       spawns: S.phase === 'round' ? S.spawns : {}, names: S.names, pick: S.pick, result: S.result, total: membersOf(S).length };
   }
   const push = (S) => broadcast(snapshot(S), null, S.room);
@@ -63,16 +63,26 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
     S.phase = 'roulette'; S.until = Date.now() + T.roulette; S.result = null; S.tense = false;
     push(S);
   }
+  function startMapSel(S) {
+    S.map = process.env.JAIL_MAP || (chance(0.5) ? 'street' : 'prison');
+    S.phase = 'mapsel'; S.until = Date.now() + T.mapsel;
+    push(S);
+  }
   function startRound(S) {
     const list = membersOf(S);
     if (list.length < 2 || !list.some((p) => p.id === S.cop)) { S.phase = 'lobby'; S.until = 0; return push(S); }
     S.doors = Map_.doors.map(() => false);
     S.spawns = {};
-    const cells = [...Map_.CELL_SPAWN].sort(() => Math.random() - 0.5);
+    const cells = [...Map_.CELL_SPAWN].sort(() => Math.random() - 0.5), sol = Map_.allSolids(null, 's');
+    const streetSpot = () => {
+      const B = Map_.STREET.bandits;
+      for (let k = 0; k < 40; k++) { const x = rnd(B.x0, B.x1), z = rnd(B.z0, B.z1); if (!sol.some((b) => Map_.hit({ x, y: 0, z }, b))) return [x, 0, z]; }
+      return [B.x0, 0, B.z0];
+    };
     let i = 0;
     for (const p of list) {
-      if (p.id === S.cop) { p.jrole = 'cop'; S.spawns[p.id] = [Map_.COP_SPAWN[0] + rnd(-2, 2), 0, Map_.COP_SPAWN[2] + rnd(-1, 1)]; }
-      else { p.jrole = 'bandit'; S.spawns[p.id] = cells[i++ % cells.length]; }
+      if (p.id === S.cop) { p.jrole = 'cop'; const c = S.map === 'street' ? Map_.STREET.cop : Map_.COP_SPAWN; S.spawns[p.id] = [c[0] + rnd(-1.5, 1.5), 0, c[2] + rnd(-1, 1)]; }
+      else { p.jrole = 'bandit'; S.spawns[p.id] = S.map === 'street' ? streetSpot() : cells[i++ % cells.length]; }
       if (p.bot) { setPos(p, S.spawns[p.id], p.jrole === 'cop' ? Math.PI / 2 : Math.PI); p.brain.start(p.jrole); }
     }
     S.phase = 'round'; S.until = Date.now() + T.round; S.tense = false;
@@ -104,7 +114,7 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
     const S = servers.get(p.room.slice(5));
     if (!S) return;
     if (m.type === 'catch' && S.phase === 'round' && p.jrole === 'cop') {
-      const near = (q) => Math.hypot(q.state.x - p.state.x, q.state.z - p.state.z) <= 2.4 && Math.abs(q.state.y - p.state.y) <= 1.8;
+      const near = (q) => Math.hypot(q.state.x - p.state.x, q.state.z - p.state.z) <= 4 && Math.abs(q.state.y - p.state.y) <= 2;
       let v = [...players.values()].find((q) => q.id === m.id);
       if (!v || v.room !== S.room || v.jrole !== 'bandit' || !near(v)) {
         // запас на задержку сети: берём ближайшего бандита рядом
@@ -128,7 +138,7 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
     const S = servers.get(String(p.room).slice(5));
     if (!S) return;
     if (S.phase === 'round' && (p.jrole === 'cop' || p.jrole === 'bandit')) setTimeout(() => checkEnd(S), 0);
-    if (S.phase === 'roulette' && p.id === S.cop) { S.phase = 'lobby'; S.until = 0; setTimeout(() => push(S), 0); }
+    if ((S.phase === 'roulette' || S.phase === 'mapsel') && p.id === S.cop) { S.phase = 'lobby'; S.until = 0; setTimeout(() => push(S), 0); }
     if (S.phase !== 'round') setTimeout(() => push(S), 0);
   }
 
@@ -157,13 +167,16 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
       reset() { mode = 'menu'; path = []; goal = null; target = null; wait = rnd(0.5, 3); seen = null; toiletCheck = null; },
       start(role) { mode = role; path = []; goal = null; target = null; wait = role === 'cop' ? rnd(1.5, 3.5) : rnd(1, 4); seen = null; toiletCheck = null; stuck = 0; }
     };
-    const list = () => Map_.allSolids(S.doors);
+    const reg = () => (S.map === 'street' ? 's' : 'p');
+    const list = () => Map_.allSolids(S.doors, reg());
+    const nodeIds = () => Map_.mapNodes[S.map === 'street' ? 'street' : 'prison'];
     const nodeNear = (pos) => {
       let best = null, bd = 1e9;
-      for (const id in Map_.N) {
+      for (const id of nodeIds()) {
         const n = Map_.N[id];
         if (Math.abs(n.y - pos.y) > 2.5) continue;
-        const d = Math.hypot(n.x - pos.x, n.z - pos.z) + (Map_.sees({ x: pos.x, y: pos.y, z: pos.z }, n, list()) ? 0 : 6);
+        const d0 = Math.hypot(n.x - pos.x, n.z - pos.z); if (d0 >= bd) continue;
+        const d = d0 + (Map_.sees({ x: pos.x, y: pos.y, z: pos.z }, n, list()) ? 0 : 6);
         if (d < bd) { bd = d; best = id; }
       }
       return best;
@@ -198,7 +211,7 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
       st.moving = true;
     }
     function sync() {
-      if (b.y < -5.5 || !isFinite(b.x)) { const n = Map_.N[nodeNear({ x: Math.max(-14, Math.min(14, b.x || 0)), y: -4, z: -8 })] || Map_.N.w3; b.x = n.x; b.y = n.y; b.z = n.z; b.vy = 0; b.ground = true; path = []; }
+      if (b.y < -5.5 || !isFinite(b.x)) { const n = S.map === 'street' ? Map_.N[nodeNear({ x: b.x || -150, y: 0, z: b.z || 0 })] || Map_.N.dO : Map_.N[nodeNear({ x: Math.max(-14, Math.min(14, b.x || 0)), y: -4, z: -8 })] || Map_.N.w3; b.x = n.x; b.y = n.y; b.z = n.z; b.vy = 0; b.ground = true; path = []; }
       st.x = +b.x.toFixed(2); st.y = +b.y.toFixed(2); st.z = +b.z.toFixed(2); st.vy = +b.vy.toFixed(1); st.ground = b.ground; p.dirty = true; }
     const dist = (o) => Math.hypot(o.x - b.x, o.z - b.z);
     const cone = (o, range, deg = 75) => {
@@ -243,8 +256,8 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
       }
     }
     // случайное место для прятанья или обхода
-    const HIDE = ['s1', 's2', 's3', 'w3', 'w6', 'w7', 'w2', 'w4', 'C9', 'C6', 'C7', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'tH', 'tD', 'P5', 'P8', 'P3', 'x1', 'x2'];
-    const ALL = Object.keys(Map_.N);
+    const HIDE_P = ['s1', 's2', 's3', 'w3', 'w6', 'w7', 'w2', 'w4', 'C9', 'C6', 'C7', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'tH', 'tD', 'P5', 'P8', 'P3', 'x1', 'x2'];
+    const hideIds = () => (S.map === 'street' ? Map_.streetHide : HIDE_P), allIds = () => nodeIds();
     function newGoal(ids) {
       const from = nodeNear(b), to = pick(ids);
       if (!from || to === from) return false;
@@ -256,7 +269,7 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
       if (S.phase !== 'round' || (p.jrole !== 'cop' && p.jrole !== 'bandit')) { // меню: бегают и прыгают, иногда стоят в углу
         const m = Map_.MENU;
         wait -= dt; jumpIn -= dt;
-        if (!b.ground) Map_.step(b, 0, 0, false, dt, Map_.solids);
+        if (!b.ground) Map_.step(b, 0, 0, false, dt, Map_.regSol.m);
         if (wait <= 0 || !target || typeof target !== 'object') {
           if (chance(0.07)) { target = { x: pick([m.x0, m.x1]), z: pick([m.z0, m.z1]), corner: true }; wait = rnd(5, 11); }
           else { target = { x: rnd(m.x0, m.x1), z: rnd(m.z0, m.z1) }; wait = rnd(2, 6); }
@@ -264,7 +277,7 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
         const dx = target.x - b.x, dz = target.z - b.z;
         if (Math.hypot(dx, dz) > 0.6) { go(dx, dz, 4.6, dt); } else if (!target.corner || chance(dt)) st.moving = false;
         if (jumpIn <= 0 && b.ground) { b.vy = 8.5; b.ground = false; jumpIn = rnd(1.2, 5); }
-        if (!b.ground) Map_.step(b, 0, 0, false, dt, Map_.solids);
+        if (!b.ground) Map_.step(b, 0, 0, false, dt, Map_.regSol.m);
         sync(); return;
       }
       if (p.jrole === 'bandit') banditTick(dt); else copTick(dt);
@@ -285,8 +298,10 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
           flee = 0.5;
           const here = nodeNear(b), cp = cop.state;
           let best = null, bs = -1e9;
-          for (const id of ALL) {
-            const n = Map_.N[id]; if (Math.abs(n.y - b.y) > 5 && !Map_.adj[here]) continue;
+          const cand = allIds().filter((id) => Math.hypot(Map_.N[id].x - b.x, Map_.N[id].z - b.z) < 30);
+          for (let ci = 0; ci < 28 && cand.length; ci++) {
+            const id = cand.length > 28 ? pick(cand) : cand[ci]; if (!id) break;
+            const n = Map_.N[id];
             const r = route(here, id); if (!r.length || r.length > 5) continue;
             const first = Map_.N[r[0]], toward = (first.x - b.x) * (cp.x - b.x) + (first.z - b.z) * (cp.z - b.z);
             if (toward > 0 && d < 9) continue;
@@ -307,7 +322,7 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
       }
       if (hold > 0 || path.length) { if (follow(dt, Map_.SPEED * 0.8) && !path.length) wait = rnd(2, 9); return; }
       if (wait > 0) return;                                   // прячется
-      newGoal(chance(0.7) ? HIDE : ALL); wait = rnd(0.2, 1);
+      newGoal(chance(0.7) ? hideIds() : allIds()); wait = rnd(0.2, 1);
     }
 
     function copTick(dt) {
@@ -349,7 +364,7 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
         return;
       }
       if (wait > 0) { st.yaw += dt * rnd(-0.8, 0.8); return; }  // осматривается
-      newGoal(ALL.filter((id) => Map_.N[id].y > -1 || chance(0.15) )); wait = rnd(0.3, 1.2);
+      newGoal(allIds().filter((id) => Map_.N[id].y > -1 || chance(0.15) )); wait = rnd(0.3, 1.2);
     }
     return brain;
   }
@@ -382,7 +397,8 @@ module.exports = function createJail({ players, newId, sendWs, broadcast, drop, 
       else if (S.phase === 'countdown') {
         if (n < NEED) { S.phase = 'lobby'; S.until = 0; push(S); }
         else if (now >= S.until) startRoulette(S);
-      } else if (S.phase === 'roulette') { if (now >= S.until) startRound(S); }
+      } else if (S.phase === 'roulette') { if (now >= S.until) startMapSel(S); }
+      else if (S.phase === 'mapsel') { if (now >= S.until) startRound(S); }
       else if (S.phase === 'round') {
         if (now >= S.until) endRound(S, 'bandits');
         else checkEnd(S);

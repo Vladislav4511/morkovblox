@@ -106,18 +106,89 @@ const JailMap = (() => {
   S(74, 77, 0, 1.2, 4, 7, '#b4b7bd'); S(60, 62, 0, 0.6, 5, 9, '#a6a9b0');
   for (const x of [64, 70, 76]) D(x - 0.8, x + 0.8, MH - 0.1, MH, -1, 1, '#f3efd6');
 
+
+  /* ---------- вторая карта: большая полицейская улица (x от -200 до -120) ---------- */
+  const SX0 = -200, SX1 = -120, SZ0 = -35, SZ1 = 35, FH = 3.6;
+  const ASPH = '#6d7177', CONC = '#a7aab0', GRASS = '#4f8a4a', RUST = '#b0523a', BLUE = '#3a6fb0', GREEN = '#5f9a4a', YEL = '#c8a13a';
+  S(SX0, SX1, -0.4, 0, SZ0, SZ1, ASPH);
+  // дорожная разметка и площадка
+  for (let x = -166; x < -122; x += 6) D(x, x + 3, 0, 0.03, -0.1, 0.1, '#e8c63a');
+  D(-198, -166, 0, 0.03, -33, -7, GRASS);
+  for (const [a, b, c, d] of [[-198, -166, -33, -32.8], [-198, -166, -7.2, -7], [-198, -197.8, -33, -7], [-166.2, -166, -33, -7], [-182.1, -181.9, -33, -7]]) D(a, b, 0.03, 0.06, c, d, '#f2f2f2');
+  for (const x of [-198, -166.4]) { // ворота: перекладина и штанги
+    S(x, x + 0.2, 0, 2.4, -22.1, -21.9, '#eee'); S(x, x + 0.2, 0, 2.4, -17.9, -17.7, '#eee'); S(x, x + 0.2, 2.3, 2.5, -22.1, -17.7, '#eee');
+  }
+  // трибуна из ступеней
+  S(-196, -170, 0, 0.5, -5.5, -4.5, '#9a9ea6'); S(-196, -170, 0, 1.0, -4.5, -3.5, '#8f939b'); S(-196, -170, 0, 1.5, -3.5, -2.5, '#848890');
+  // забор по периметру: невидимая стенка (непрозрачность для взгляда не мешает) + решётка и провода
+  const F = (x0, x1, z0, z1) => { const b = { pos: [(x0 + x1) / 2, FH / 2, (z0 + z1) / 2], size: [x1 - x0, FH, z1 - z0], color: METAL, hidden: true, thin: true }; solids.push(b); };
+  F(SX0 - 0.3, SX1 + 0.3, SZ0 - 0.3, SZ0); F(SX0 - 0.3, SX1 + 0.3, SZ1, SZ1 + 0.3); F(SX0 - 0.3, SX0, SZ0, SZ1); F(SX1, SX1 + 0.3, SZ0, SZ1);
+  const BAR = '#3a3f47', WIRE = '#1d1f23';
+  for (let x = SX0; x <= SX1; x += 1.6) for (const z of [SZ0, SZ1]) D(x - 0.04, x + 0.04, 0, FH, z - 0.04, z + 0.04, BAR);
+  for (let z = SZ0; z <= SZ1; z += 1.6) for (const x of [SX0, SX1]) D(x - 0.04, x + 0.04, 0, FH, z - 0.04, z + 0.04, BAR);
+  for (const y of [0.3, 1.8, FH - 0.1]) {
+    for (const z of [SZ0, SZ1]) D(SX0, SX1, y, y + 0.1, z - 0.06, z + 0.06, BAR);
+    for (const x of [SX0, SX1]) D(x - 0.06, x + 0.06, y, y + 0.1, SZ0, SZ1, BAR);
+  }
+  // колючая проволока над забором (две нитки и шипы)
+  for (const y of [FH + 0.15, FH + 0.35]) {
+    for (const z of [SZ0, SZ1]) D(SX0, SX1, y, y + 0.03, z - 0.03, z + 0.03, WIRE);
+    for (const x of [SX0, SX1]) D(x - 0.03, x + 0.03, y, y + 0.03, SZ0, SZ1, WIRE);
+  }
+  for (let x = SX0; x <= SX1; x += 2) for (const z of [SZ0, SZ1]) D(x - 0.03, x + 0.03, FH, FH + 0.5, z - 0.03, z + 0.03, WIRE);
+  for (let z = SZ0; z <= SZ1; z += 2) for (const x of [SX0, SX1]) D(x - 0.03, x + 0.03, FH, FH + 0.5, z - 0.03, z + 0.03, WIRE);
+  // сторожевые вышки в углах
+  for (const [tx, tz] of [[SX0 + 3, SZ1 - 3], [SX1 - 3, SZ0 + 3]]) {
+    for (const dx of [-1.2, 1.2]) for (const dz of [-1.2, 1.2]) S(tx + dx - 0.15, tx + dx + 0.15, 0, 6, tz + dz - 0.15, tz + dz + 0.15, '#5b4a38');
+    D(tx - 1.6, tx + 1.6, 6, 6.2, tz - 1.6, tz + 1.6, '#7a5b3a'); D(tx - 1.6, tx + 1.6, 7.6, 7.8, tz - 1.6, tz + 1.6, '#4a4f58');
+    D(tx - 1.6, tx + 1.6, 6.2, 6.9, tz - 1.6, tz - 1.5, '#7a5b3a'); D(tx - 1.6, tx + 1.6, 6.2, 6.9, tz + 1.5, tz + 1.6, '#7a5b3a');
+  }
+  // здание полиции
+  const BX0 = -166, BX1 = -132, BZ0 = 16, BZ1 = 34;
+  wallZ(BZ0, BX0, BX1, [[-150, -147.6]], '#c9ccd3'); wallZ(BZ1, BX0, BX1, [], '#c9ccd3'); wallX(BX0, BZ0, BZ1, [], '#c9ccd3'); wallX(BX1, BZ0, BZ1, [], '#c9ccd3');
+  S(BX0 - 0.2, BX1 + 0.2, H, H + 0.3, BZ0 - 0.2, BZ1 + 0.2, '#4c5057');
+  addDoor(-148.8, BZ0, 'x', 2.4);                                   // 11: входная дверь здания
+  D(-152, -145.6, 3.2, 4.2, BZ0 - 0.3, BZ0 - 0.2, '#1f48a8'); D(-150.6, -147, 3.5, 3.9, BZ0 - 0.35, BZ0 - 0.3, '#f2c12e');
+  for (const x of [-162, -156, -142, -136]) D(x - 1, x + 1, 1.2, 2.6, BZ0 - 0.25, BZ0 - 0.2, '#a9c7e8');
+  wallZ(26, BX0, -148, [[-158, -155]], '#c9ccd3'); wallX(-140, 26, BZ1, [[29, 32]], '#c9ccd3');  // перегородки внутри
+  for (const [x, z] of [[-161, 21], [-153, 21], [-143, 20.5], [-136, 20.5]]) S(x - 1.5, x + 1.5, 0, 1.0, z - 0.7, z + 0.7, '#8a6a43');
+  S(-165.7, -164.5, 0, 2.2, 28, 31, METAL); S(-146, -144.8, 0, 2.2, 29, 32, METAL); S(-133.2, -132.2, 0, 2.2, 18, 21, METAL);
+  S(-160, -156, 0, 1.0, 31.2, 32.4, '#8a6a43'); S(-137, -134, 0, 1.0, 30, 33, '#8a6a43');
+  // препятствия: контейнеры, машины, мусорные баки, стены, деревья, ящики
+  const box = (x0, x1, z0, z1, h, c) => S(x0, x1, 0, h, z0, z1, c);
+  [[-160, -154, -18, -15.6, RUST], [-154, -148, -18, -15.6, BLUE], [-140, -134, -8, -5.6, GREEN], [-128, -122, 4, 6.4, YEL], [-182, -176, 12, 14.4, RUST],
+   [-170, -164, 4, 6.4, BLUE], [-150, -144, -30, -27.6, GREEN], [-128, -122, -24, -21.6, RUST], [-190, -184, 24, 26.4, YEL]].forEach(([a, b, c, d, col]) => {
+    box(a, b, c, d, 2.6, col); D(a + 0.1, b - 0.1, 2.6, 2.7, c + 0.1, d - 0.1, '#2f3338');
+  });
+  const car = (cx, cz, along, col) => { // машина длиной 4.4
+    const lx = along === 'x' ? 2.2 : 0.95, lz = along === 'x' ? 0.95 : 2.2, cl = along === 'x' ? 1.1 : 0.85, cw = along === 'x' ? 0.85 : 1.1;
+    S(cx - lx, cx + lx, 0.25, 1.2, cz - lz, cz + lz, col); S(cx - cl, cx + cl, 1.2, 1.8, cz - cw, cz + cw, '#aebfd3');
+    for (const a of [-1.3, 1.3]) for (const b of [-1, 1]) { const wx = along === 'x' ? a : b * lz, wz = along === 'x' ? b * lz : a; D(cx + wx - 0.3, cx + wx + 0.3, 0, 0.5, cz + wz - 0.3, cz + wz + 0.3, '#151515'); }
+  };
+  car(-138, -26, 'x', '#2a55b8'); car(-132, -16, 'z', '#d8d8d8'); car(-176, 22, 'x', '#2a55b8'); car(-158, -2, 'x', '#222'); car(-128, 20, 'z', '#d8d8d8'); car(-188, 6, 'z', '#2a55b8');
+  [[-146, -3], [-170, -12], [-124, -10], [-174, 30], [-180, 3]].forEach(([x, z]) => { box(x - 0.9, x + 0.9, z - 0.6, z + 0.6, 1.3, '#3d6b4f'); D(x - 1, x + 1, 1.3, 1.4, z - 0.7, z + 0.7, '#2c5038'); });
+  box(-136, -128, 10, 10.4, 2.4, CONC); box(-188, -180, -2, -1.6, 2.4, CONC); box(-146, -145.6, -26, -18, 2.4, CONC); box(-200 + 20, -178, 18, 18.4, 2.4, CONC); box(-126, -125.6, -14, -6, 2.4, CONC);
+  [[-160, 8], [-136, 18], [-186, 16], [-132, -30], [-172, -30], [-143, 0], [-130, 28], [-193, -2]].forEach(([x, z]) => { S(x - 0.3, x + 0.3, 0, 3.2, z - 0.3, z + 0.3, '#6b4a2b'); D(x - 1.6, x + 1.6, 3, 5, z - 1.6, z + 1.6, '#2f6b3a'); });
+  [[-166, 12], [-164, 13.2], [-165, 12.6], [-124, -2], [-123, -3.2], [-179, -8]].forEach(([x, z]) => box(x - 0.6, x + 0.6, z - 0.6, z + 0.6, x < -150 && z === 12.6 ? 1.2 : 0.9, '#a07b4c'));
+
   /* ---------- двери, места, дорожки для ботов ---------- */
   const doorBox = (d) => d.axis === 'x'
     ? { pos: [d.x, d.h / 2, d.z], size: [d.w, d.h, 0.25], color: '#4a4f58' }
     : { pos: [d.x, d.h / 2, d.z], size: [0.25, d.h, d.w], color: '#4a4f58' };
   const doorBoxes = doors.map(doorBox);
-  // двери закрыты: список всех твёрдых тел с учётом открытых дверей
-  const allSolids = (open) => {
-    if (!open || !open.some(Boolean)) return solids.concat(doorBoxes);
-    return solids.concat(doorBoxes.filter((_, i) => !open[i]));
+  // регион карты: меню (x>40), улица (x<-100), тюрьма
+  const region = (b) => (b.pos[0] > 40 ? 'm' : b.pos[0] < -100 ? 's' : 'p');
+  const regSol = { m: solids.filter((b) => region(b) === 'm'), s: solids.filter((b) => region(b) === 's'), p: solids.filter((b) => region(b) === 'p') };
+  const doorReg = doorBoxes.map(region);
+  // двери закрыты: список твёрдых тел с учётом открытых дверей (reg: 'm' | 's' | 'p' ограничивает карту)
+  const allSolids = (open, reg) => {
+    const base = reg ? regSol[reg] : solids;
+    const ds = doorBoxes.filter((b, i) => (!open || !open[i]) && (!reg || doorReg[i] === reg));
+    return ds.length ? base.concat(ds) : base;
   };
   const CELL_SPAWN = CELLS.map((c) => [c, 0, 17]);
   const COP_SPAWN = [16, 0, 8];
+  const STREET = { cop: [-148.8, 0, 12.5], bandits: { x0: -195, x1: -170, z0: -30, z1: -10 } };
   const MENU = { x0: MX0 + 1.5, x1: MX1 - 1.5, z0: MZ0 + 1.5, z1: MZ1 - 1.5 };
 
   // узлы дорожек: [имя, x, y, z]; ребро — [a, b, дверь?]
@@ -186,6 +257,7 @@ const JailMap = (() => {
     for (let i = 1; i < n; i++) {
       const u = i / n, x = a.x + dx * u, z = a.z + dz * u, y = ay + (by - ay) * u;
       for (const s of list) {
+        if (s.thin) continue;
         if (Math.abs(x - s.pos[0]) < s.size[0] / 2 && Math.abs(z - s.pos[2]) < s.size[2] / 2 && y > s.pos[1] - s.size[1] / 2 && y < s.pos[1] + s.size[1] / 2) return false;
       }
     }
@@ -193,6 +265,35 @@ const JailMap = (() => {
   }
   const inToilet = (p) => p.x > 6 && p.x < 26 && p.z > -14 && p.z < -2 && p.y > -1;
 
+
+  /* ---------- дорожки ботов на улице: сетка 5 м, рёбра только там, где пройти можно ---------- */
+  const mapNodes = { prison: Object.keys(N), street: [] };
+  const STALL = solids.filter((b) => region(b) === 's' && b.pos[1] + b.size[1] / 2 > 1.1).concat(doorBoxes.filter((_, i) => doorReg[i] === 's'));
+  const clearAt = (x, z) => !STALL.some((b) => hit({ x, y: 0, z }, b));
+  const clearSeg = (a, b) => {
+    const d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(2, Math.ceil(d / 0.25));
+    for (let i = 0; i <= n; i++) if (!clearAt(a.x + (b.x - a.x) * i / n, a.z + (b.z - a.z) * i / n)) return false;
+    return true;
+  };
+  const sid = (i, j) => `Y${i}_${j}`;
+  const mk = (id, x, z) => { node(id, x, z); adj[id] = []; mapNodes.street.push(id); };
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 14; j++) {
+    const x = SX0 + 2.5 + i * 5, z = SZ0 + 2.5 + j * 5;
+    if (clearAt(x, z)) mk(sid(i, j), x, z);
+  }
+  mk('dO', -148.8, 13); mk('dI', -148.8, 19.5);
+  const link = (a, b) => { if (!adj[a].some((e) => e.to === b)) { adj[a].push({ to: b, door: undefined, free: false }); adj[b].push({ to: a, door: undefined, free: false }); } };
+  for (const a of mapNodes.street) for (const b of mapNodes.street) {
+    if (a >= b) continue;
+    const A = N[a], B = N[b], d = Math.hypot(A.x - B.x, A.z - B.z);
+    if (d > 7.2 || (a === 'dO' && b === 'dI') || (a === 'dI' && b === 'dO')) continue;
+    if (clearSeg(A, B)) link(a, b);
+  }
+  adj.dO.push({ to: 'dI', door: 11, free: false }); adj.dI.push({ to: 'dO', door: 11, free: false });
+  // где прятаться: рядом с высокими предметами и в здании
+  const streetHide = mapNodes.street.filter((id) => STALL.some((b) => b.size[0] < 40 && Math.abs(N[id].x - b.pos[0]) < b.size[0] / 2 + 2.6 && Math.abs(N[id].z - b.pos[2]) < b.size[2] / 2 + 2.6 && !b.hidden));
+  const MAPS = { prison: { cop: COP_SPAWN }, street: STREET };
+
   return { free, solids, decor, doors, doorBoxes, allSolids, CELLS, CELL_SPAWN, COP_SPAWN, MENU, N, adj, edges, step, sees, inToilet, HALF, HEIGHT, H, MH,
-    hit, SPEED: 6, COP_SPEED: 5.2 };
+    hit, region, regSol, doorReg, mapNodes, streetHide, MAPS, STREET, SPEED: 6, COP_SPEED: 5.2 };
 })();

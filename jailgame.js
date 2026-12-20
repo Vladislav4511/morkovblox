@@ -41,6 +41,7 @@ const Jail = (() => {
     else if (wasRound && !inRound()) leaveRound();
     if (was?.phase !== m.phase) {
       if (m.phase === 'roulette') showRoulette();
+      if (m.phase === 'mapsel') showMapSel();
       if (m.phase === 'end') showEnd();
     }
     $('#jcode').textContent = m.code;
@@ -51,6 +52,7 @@ const Jail = (() => {
   function enterRound() {
     const sp = J.spawns[myId] || M.CELL_SPAWN[0];
     me = { x: sp[0], y: sp[1], z: sp[2], vy: 0, ground: true, moving: false, yaw: 0 };
+    root.style.background = J.map === 'street' ? '#86bfe9' : '';
     scene = 'jail'; camYaw = role() === 'cop' ? Math.PI / 2 : Math.PI; camPitch = 0.05;
     $('#jbanner').textContent = role() === 'cop' ? 'Ты — Полицейский' : 'Ты — Бандит';
     $('#jbanner').hidden = false; bannerT = 3.2;
@@ -58,6 +60,7 @@ const Jail = (() => {
     $('#jroul').hidden = true;
   }
   function leaveRound() {
+    root.style.background = '';
     scene = 'menu'; $('#jhot').hidden = true;
     const mm = M.MENU;
     me = { x: mm.x0 + Math.random() * (mm.x1 - mm.x0), y: 0, z: mm.z0 + Math.random() * (mm.z1 - mm.z0), vy: 0, ground: true, moving: false, yaw: 0 };
@@ -72,6 +75,7 @@ const Jail = (() => {
     const idx = Math.max(0, names.findIndex((n) => n.id === J.pick));
     const N = 26 + names.length, start = ((idx - N) % names.length + names.length * 40) % names.length;
     $('#jroul').hidden = false; $('#jbanner').hidden = true;
+    $('#jroul small').textContent = 'Полицейский:';
     const el = $('#jrname'), t0 = now(), dur = Math.max(1500, J.until - t0 - 600);
     clearInterval(roulT);
     let lastI = -1;
@@ -81,6 +85,20 @@ const Jail = (() => {
       el.classList.toggle('win', u >= 1);
       if (u >= 1 || !active) clearInterval(roulT);
     }, 60);
+  }
+  const MAPN = { prison: 'Полицейский участок', street: 'Полицейская улица' };
+  function showMapSel() {
+    clearInterval(roulT);
+    const names = ['prison', 'street'], target = names.indexOf(J.map);
+    $('#jroul').hidden = false; $('#jbanner').hidden = true; $('#jroul small').textContent = 'Карта:';
+    const el = $('#jrname'), t0 = now(), dur = Math.max(1200, J.until - t0 - 500), N = 8 + target;
+    let lastI = -1; el.classList.remove('win');
+    roulT = setInterval(() => {
+      const u = Math.min(1, (now() - t0) / dur), e = 1 - (1 - u) ** 3, i = Math.floor(N * e);
+      if (i !== lastI) { lastI = i; el.textContent = MAPN[names[i % 2]]; Sound.play('click'); }
+      el.classList.toggle('win', u >= 1);
+      if (u >= 1 || !active) clearInterval(roulT);
+    }, 90);
   }
   function showEnd() {
     clearInterval(roulT); $('#jroul').hidden = true;
@@ -100,6 +118,7 @@ const Jail = (() => {
     if (J.phase === 'lobby') txt = `Ждём игроков: ${J.total}/${J.need}`;
     else if (J.phase === 'countdown') txt = `Начало через ${fmt(J.until - now())}`;
     else if (J.phase === 'roulette') txt = 'Выбираем полицейского…';
+    else if (J.phase === 'mapsel') txt = 'Выбираем карту…';
     else if (J.phase === 'round' && inRound()) txt = fmt(J.until - now());
     else if (J.phase === 'round') txt = 'Идёт раунд, ждём…';
     else if (J.phase === 'end') txt = 'Раунд окончен';
@@ -109,7 +128,8 @@ const Jail = (() => {
   setInterval(() => { if (active) hud(); }, 250);
 
   /* ---------- физика ---------- */
-  const solidsNow = () => M.allSolids(open);
+  const curReg = () => (scene === 'menu' ? 'm' : J?.map === 'street' ? 's' : 'p');
+  const solidsNow = () => M.allSolids(open, curReg());
   function step(dt) {
     let ix = joy.x, iy = joy.y;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
@@ -146,19 +166,19 @@ const Jail = (() => {
   }
 
   /* ---------- кнопка действия ---------- */
-  let actKind = null, actTarget = null;
+  let actKind = null, actTarget = null, lastCatch = null;
   function updateAct() {
     const btn = $('#jact');
     actKind = null; actTarget = null;
     if (scene === 'jail' && inRound()) {
       if (role() === 'cop') {
-        let best = 1.7, tg = null;
-        for (const [id, o] of others) if (o.role === 'bandit' && Math.abs(o.y - me.y) < 1.6) { const d = Math.hypot(o.x - me.x, o.z - me.z); if (d < best) { best = d; tg = id; } }
-        if (tg !== null) { actKind = 'catch'; actTarget = tg; }
+        let best = lastCatch && now() - lastCatch.t < 600 ? 2.5 : 1.7, tg = null;
+        for (const [id, o] of others) if (o.role === 'bandit' && Math.abs(o.y - me.y) < 1.8) { const d = Math.hypot(o.x - me.x, o.z - me.z); if (d < best) { best = d; tg = id; } }
+        if (tg !== null) { actKind = 'catch'; actTarget = tg; lastCatch = { id: tg, t: now() }; }
       }
       if (!actKind) {
         let best = 2.6, ti = -1;
-        M.doors.forEach((d, i) => { const dd = Math.hypot(d.x - me.x, d.z - me.z); if (dd < best && Math.abs(me.y) < 1.5) { best = dd; ti = i; } });
+        M.doors.forEach((d, i) => { if (M.doorReg[i] !== curReg()) return; const dd = Math.hypot(d.x - me.x, d.z - me.z); if (dd < best && Math.abs(me.y) < 1.5) { best = dd; ti = i; } });
         if (ti >= 0) { actKind = 'door'; actTarget = ti; }
       }
     }
@@ -175,7 +195,9 @@ const Jail = (() => {
 
   /* ---------- рисование ---------- */
   function drawDoors() {
+    const reg = curReg();
     M.doors.forEach((d, i) => {
+      if (M.doorReg[i] !== reg) return;
       const b = M.doorBoxes[i];
       if (!open[i]) return r.box(b);
       const sh = d.axis === 'x' ? { pos: [d.x + d.w * 0.95, b.pos[1], d.z + 0.3], size: [d.w, b.size[1], 0.12], color: b.color } : { pos: [d.x + 0.3, b.pos[1], d.z + d.w * 0.95], size: [0.12, b.size[1], d.w], color: b.color };
@@ -189,8 +211,9 @@ const Jail = (() => {
     const project = r.begin(eye, target, Math.min(1.25, Math.max(0.75, aspect * 1.6)), 0.1);
     if (!project) return;
     const inMenu = scene === 'menu';
-    for (const b of M.solids) if ((b.pos[0] > 40) === inMenu) r.box(b);
-    for (const b of M.decor) if ((b.pos[0] > 40) === inMenu) r.box(b);
+    const reg = curReg();
+    for (const b of M.regSol[reg]) if (!b.hidden) r.box(b);
+    for (const b of M.decor) if (M.region(b) === reg) r.box(b);
     if (!inMenu) drawDoors();
     const k = Math.min(1, dt * 14);
     for (const p of others.values()) {
@@ -347,7 +370,7 @@ const Jail = (() => {
   function close() {
     busy = false; loader.hidden = true;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    root.hidden = true; opts.onStop?.();
+    root.style.background = ''; root.hidden = true; opts.onStop?.();
   }
   function leave() {
     if (!active) return;
