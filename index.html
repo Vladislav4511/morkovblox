@@ -73,20 +73,57 @@
   </main>
 
   <main id="settings" class="page" hidden>
-    <div class="card">
-      <h2>Настройки</h2>
-      <label>Чувствительность: <output id="sensOut"></output>
-        <input id="sens" type="range" min="0.2" max="3" step="0.1">
-      </label>
-      <p class="note">Для камеры в игре и поворота персонажа в каталоге.</p>
-      <p class="note">Твой ID: <b id="myId">…</b></p>
-      <button type="button" id="adminOpen" hidden>🛠 Админ-панель</button>
-      <button type="button" id="soundToggle">🔊 Звуки: вкл</button>
-      <div class="tabs">
-        <button type="button" data-theme-set="light">☀️ Светлая тема</button>
-        <button type="button" data-theme-set="dark">🌙 Ночная тема</button>
+    <div class="card wide">
+      <div class="tabs" id="setTabs">
+        <button type="button" data-st="main" class="on">Основная</button>
+        <button type="button" data-st="admin" id="stAdminTab" hidden>🛠 Админ-панель</button>
+        <button type="button" data-st="create">Create</button>
       </div>
-      <button type="button" class="big ghost" id="logout">Выйти из аккаунта</button>
+      <div data-sp="main" class="pane">
+        <h2>Настройки</h2>
+        <label>Чувствительность: <output id="sensOut"></output>
+          <input id="sens" type="range" min="0.2" max="3" step="0.1">
+        </label>
+        <p class="note">Для камеры в игре и поворота персонажа в каталоге.</p>
+        <p class="note">Твой ID: <b id="myId">…</b></p>
+        <button type="button" id="soundToggle">🔊 Звуки: вкл</button>
+        <div class="tabs">
+          <button type="button" data-theme-set="light">☀️ Светлая тема</button>
+          <button type="button" data-theme-set="dark">🌙 Ночная тема</button>
+        </div>
+        <button type="button" class="big ghost" id="logout">Выйти из аккаунта</button>
+      </div>
+      <div data-sp="admin" class="pane" hidden>
+        <h2>🛠 Админ-панель</h2>
+        <label>ID или ник игрока <input id="admTarget" autocomplete="off" placeholder="Например, 660"></label>
+    <div class="tabs">
+      <button type="button" id="admBan" class="big">Забанить</button>
+      <button type="button" id="admUnban">Разбанить</button>
+    </div>
+    <label>Сколько морковок выдать <input id="admAmount" type="number" inputmode="numeric" min="1" step="1" placeholder="Например, 100"></label>
+    <button type="button" id="admGive" class="big">🥕 Выдать морковки</button>
+    <p class="note">Сбросить сервер (всех выкинет без сообщений). Какой именно:</p>
+    <div class="tabs">
+      <button type="button" data-reset="obby">Обби</button>
+      <button type="button" data-reset="fish">Рыбалка</button>
+      <button type="button" data-reset="jail">Тюряга</button>
+      <button type="button" data-reset="all">Оба</button>
+    </div>
+    <p class="note">Вещь, которая не подходит, банится в магазине: у админа рядом с каждой вещью игроков есть кнопка 🚫.</p>
+    <p id="admMsg" class="note"></p>
+  
+    <h3>🎮 Игры на проверке</h3>
+    <div id="admGames" class="adm-games"><p class="note">Пока нет</p></div>
+    <label>Название игры, которую убрать <input id="admGameName" autocomplete="off" placeholder="Точное название"></label>
+    <button type="button" id="admGameDel" class="big danger">🗑 Удалить игру у всех</button>
+
+      </div>
+      <div data-sp="create" class="pane" hidden>
+        <h2>🎮 Create</h2>
+        <p class="note">Делай свои игры как в Roblox Studio: блоки, цветы, UI, звуки, скрипты и персонажи. Выложить игру стоит 100 🥕.</p>
+        <button type="button" class="big" id="createGame">➕ Создать игру</button>
+        <div id="myGames"></div>
+      </div>
     </div>
   </main>
 </div>
@@ -124,6 +161,24 @@
   </div>
 </section>
 
+
+<section id="ugcpage" class="sheet" hidden>
+  <div class="card">
+    <button type="button" class="close" data-close="ugcpage" aria-label="Закрыть">✕</button>
+    <span class="art pic big-art" id="ugcArt" aria-hidden="true"></span>
+    <div class="title"><span class="icon" id="ugcIcon" aria-hidden="true">🎮</span><h2 id="ugcTitle"></h2></div>
+    <p id="ugcDesc"></p>
+    <p class="note" id="ugcBy"></p>
+    <p class="online" id="ugcOnline">…</p>
+    <button type="button" class="big" id="ugcPlay">▶ Играть</button>
+  </div>
+</section>
+<div id="ugload" hidden>
+  <span class="logo"><i></i>Морковь<b>блокс</b></span>
+  <p id="ugloadText"></p>
+  <span class="track"><span id="ugloadBar"></span></span>
+</div>
+
 <section id="shop" class="sheet" hidden>
   <div class="card">
     <button type="button" class="close" data-close="shop" aria-label="Закрыть">✕</button>
@@ -133,29 +188,6 @@
     <canvas id="shopView" aria-label="Примерка"></canvas>
     <p class="note">Нажми на вещь, чтобы примерить</p>
     <div id="shopItems"></div>
-  </div>
-</section>
-
-<section id="admin" class="sheet" hidden>
-  <div class="card">
-    <button type="button" class="close" data-close="admin" aria-label="Закрыть">✕</button>
-    <h2>🛠 Админ-панель</h2>
-    <label>ID или ник игрока <input id="admTarget" autocomplete="off" placeholder="Например, 660"></label>
-    <div class="tabs">
-      <button type="button" id="admBan" class="big">Забанить</button>
-      <button type="button" id="admUnban">Разбанить</button>
-    </div>
-    <label>Сколько морковок выдать <input id="admAmount" type="number" inputmode="numeric" min="1" step="1" placeholder="Например, 100"></label>
-    <button type="button" id="admGive" class="big">🥕 Выдать морковки</button>
-    <p class="note">Сбросить сервер (всех выкинет без сообщений). Какой именно:</p>
-    <div class="tabs">
-      <button type="button" data-reset="obby">Обби</button>
-      <button type="button" data-reset="fish">Рыбалка</button>
-      <button type="button" data-reset="jail">Тюряга</button>
-      <button type="button" data-reset="all">Оба</button>
-    </div>
-    <p class="note">Вещь, которая не подходит, банится в магазине: у админа рядом с каждой вещью игроков есть кнопка 🚫.</p>
-    <p id="admMsg" class="note"></p>
   </div>
 </section>
 
@@ -288,6 +320,11 @@
 <script src="/jailmap.js"></script>
 <script src="/game.js"></script>
 <script src="/jailgame.js"></script>
+<script src="/ugc.js"></script>
+<script src="/pyscript.js"></script>
+<script src="/pyhost.js"></script>
+<script src="/studio.js"></script>
+<script src="/ugcplay.js"></script>
 <script src="/fish.js"></script>
 <script src="/maker.js"></script>
 <script src="/app.js"></script>

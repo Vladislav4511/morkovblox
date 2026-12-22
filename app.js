@@ -57,7 +57,7 @@ $('#authForm').onsubmit = async (e) => {
 };
 
 function showAuth() {
-  Obby.stop(); Fishing.stop(); Jail.stop();
+  Obby.stop(); Fishing.stop(); Jail.stop(); Play.stop(); Studio.stop();
   token = null; user = null; storage.set(null);
   setTheme('light');
   $('#game').hidden = true;
@@ -71,7 +71,8 @@ function enter(u) {
   $('#game').hidden = false;
   $('#logoNick').textContent = user.nick;
   $('#myId').textContent = user.id ?? '…';
-  $('#adminOpen').hidden = !user.admin;
+  $('#stAdminTab').hidden = !user.admin; setSettingsTab('main');
+  loadGames(); if (user.admin) pollAdminGames();
   showCarrots(user.carrots);
   setTheme(user.settings.theme);
   $('#sens').value = user.settings.sensitivity;
@@ -84,6 +85,7 @@ function openPage(name) {
   $$('.page').forEach((p) => p.hidden = p.id !== name);
   $$('nav button').forEach((b) => b.classList.toggle('on', b.dataset.page === name));
   showOnline();
+  if (name === 'home' || (name === 'settings' && !$('[data-sp=create]').hidden)) loadGames();
   if (name === 'catalog') {
     view ||= createAvatarView($('#view'));
     if (view) view.set(av());
@@ -380,7 +382,6 @@ document.addEventListener('pointerup', () => {
 });
 
 /* ---------- Админ-панель ---------- */
-$('#adminOpen').onclick = () => { $('#admMsg').textContent = ''; $('#admin').hidden = false; };
 async function admin(path, body, okText) {
   try { const r = await api('/api/admin/' + path, body); $('#admMsg').textContent = okText(r); }
   catch (e) { $('#admMsg').textContent = e.message; }
@@ -403,4 +404,117 @@ $('#admGive').onclick = () => {
     if (r.nick === user.nick) { user.carrots = r.total; showCarrots(user.carrots); }
     return `${r.nick}${r.id ? ' (ID ' + r.id + ')' : ''}: +${r.given} 🥕, теперь ${r.total}. Игрок увидит их после перезахода`;
   });
+};
+
+
+/* ---------- Вкладки настроек ---------- */
+function setSettingsTab(t) {
+  $$('#setTabs [data-st]').forEach((b) => b.classList.toggle('on', b.dataset.st === t));
+  $$('[data-sp]').forEach((p) => p.hidden = p.dataset.sp !== t);
+  if (t === 'create') loadGames();
+  if (t === 'admin') { pollAdminGames(); }
+}
+$$('#setTabs [data-st]').forEach((b) => b.onclick = () => setSettingsTab(b.dataset.st));
+
+/* ---------- Игры игроков: плитки, страница, запуск ---------- */
+let games = [], mine = [];
+const STATUS = { draft: '✏️ Черновик', pending: '⏳ На проверке', approved: '✅ Опубликована', rejected: '❌ Не прошла проверку: переделай игру' };
+function pictureOf(g) { return g.img ? `url(/gimg/${g.id}?v=${g.at})` : 'linear-gradient(135deg,#86bfe9,#ffd23f)'; }
+async function loadGames() {
+  if (!user) return;
+  try {
+    const r = await api('/api/games'); games = r.games; mine = r.mine;
+  } catch { return; }
+  const box = $('.tiles');
+  box.querySelectorAll('.ugc-tile').forEach((t) => t.remove());
+  for (const g of games) {
+    const t = document.createElement('button'); t.type = 'button'; t.className = 'tile ugc-tile';
+    const art = document.createElement('span'); art.className = 'art pic'; art.style.backgroundImage = pictureOf(g);
+    const b = document.createElement('b'); b.textContent = `${g.emoji} ${g.name}`;
+    const o = document.createElement('small'); o.className = 'online'; o.dataset.game = g.id; o.textContent = `${g.online} ${plural(g.online)} на сервере`;
+    t.append(art, b, o); t.onclick = () => openGame(g); box.append(t);
+  }
+  renderMine();
+}
+function openGame(g) {
+  $('#ugcArt').style.backgroundImage = pictureOf(g); $('#ugcIcon').textContent = g.emoji; $('#ugcTitle').textContent = g.name;
+  $('#ugcDesc').textContent = g.desc || 'Игра без описания'; $('#ugcBy').textContent = 'Автор: ' + g.owner;
+  $('#ugcOnline').dataset.game = g.id; $('#ugcOnline').textContent = `${g.online ?? 0} ${plural(g.online ?? 0)} на сервере`;
+  $('#ugcPlay').onclick = () => { $('#ugcpage').hidden = true; playGame(g); };
+  $('#ugcpage').hidden = false; showOnline();
+}
+async function playGame(g) {
+  try {
+    const r = await api('/api/game/get', { id: g.id });
+    await flush();
+    Play.start({ data: r.data, game: r.game, token, nick: user.nick, avatar: av(), settings: user.settings, notify: toast, onStop: () => setTimeout(() => { showOnline(); loadGames(); }, 500),
+      onSettings() { $('#sens').value = user.settings.sensitivity; $('#sensOut').textContent = (+user.settings.sensitivity).toFixed(1); save({ settings: user.settings }); } });
+  } catch (e) { toast(e.message || 'Игра не открывается'); loadGames(); }
+}
+function renderMine() {
+  const box = $('#myGames'); box.replaceChildren();
+  if (!mine.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'У тебя пока нет игр'; box.append(p); return; }
+  for (const g of mine) {
+    const row = document.createElement('div'); row.className = 'my-game';
+    const t = document.createElement('div'); const n = document.createElement('b'); n.textContent = `${g.emoji} ${g.name}`; const st = document.createElement('small'); st.textContent = STATUS[g.status] || g.status; t.append(n, st);
+    row.append(t);
+    if (g.status === 'draft') { const e = document.createElement('button'); e.type = 'button'; e.textContent = '✏️ Править'; e.onclick = () => editGame(g); row.append(e); }
+    if (g.status !== 'rejected') { const p = document.createElement('button'); p.type = 'button'; p.textContent = '▶'; p.onclick = () => playGame(g); row.append(p); }
+    if (g.status === 'draft' || g.status === 'rejected') { const d = document.createElement('button'); d.type = 'button'; d.textContent = '🗑'; d.onclick = async () => { if (!confirm(`Удалить «${g.name}»?`)) return; try { await api('/api/game/delete', { id: g.id }); loadGames(); } catch (e) { toast(e.message); } }; row.append(d); }
+    box.append(row);
+  }
+}
+let loadTimerUg = 0;
+function ugLoading(text, ms, done) {
+  $('#ugloadText').textContent = text; $('#ugload').hidden = false;
+  const bar = $('#ugloadBar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = `load ${ms / 1000}s linear forwards`;
+  clearTimeout(loadTimerUg); loadTimerUg = setTimeout(() => { $('#ugload').hidden = true; done(); }, ms);
+}
+function openStudio(game, data) {
+  Studio.open({ api, notify: toast, nick: user.nick, avatar: av(), settings: user.settings, game, data,
+    onSettings() { save({ settings: user.settings }); },
+    onUser(u) { if (u) { Object.assign(user, u); showCarrots(user.carrots); } },
+    onExit: () => { openPage('settings'); setSettingsTab('create'); loadGames(); } });
+}
+$('#createGame').onclick = () => {
+  if (mine.length >= 5) return toast('Можно хранить не больше 5 игр. Удали ненужную');
+  ugLoading('Создаём игру…', 10_000, () => openStudio(null, null));
+};
+async function editGame(g) {
+  try {
+    const r = await api('/api/game/get', { id: g.id });
+    ugLoading('Открываем игру…', 3000, () => openStudio(r.game, r.data));
+  } catch (e) { toast(e.message); }
+}
+setInterval(() => { if (user && !document.hidden && !$('#home').hidden) loadGames(); }, 15_000);
+
+/* ---------- Админ: игры на проверке ---------- */
+let seenPending = null;
+async function pollAdminGames() {
+  if (!user?.admin) return;
+  try {
+    const r = await api('/api/admin/games');
+    $('#stAdminTab').textContent = '🛠 Админ-панель' + (r.pending.length ? ` (${r.pending.length})` : '');
+    if (seenPending) for (const g of r.pending) if (!seenPending.has(g.id)) toast(`${g.owner} хочет выложить игру «${g.name}»`);
+    seenPending = new Set(r.pending.map((g) => g.id));
+    const box = $('#admGames'); box.replaceChildren();
+    if (!r.pending.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Пока нет'; box.append(p); }
+    for (const g of r.pending) {
+      const row = document.createElement('div'); row.className = 'my-game';
+      const t = document.createElement('div'); const n = document.createElement('b'); n.textContent = `${g.emoji} ${g.name}`; const s = document.createElement('small'); s.textContent = `Игрок ${g.owner} хочет сделать игру${g.desc ? ': ' + g.desc : ''}`; t.append(n, s); row.append(t);
+      const mk = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = fn; row.append(b); };
+      mk('▶ Тест', () => playGame(g));
+      mk('✅', async () => { try { await api('/api/admin/game-review', { id: g.id, action: 'approve' }); toast(`«${g.name}» опубликована`); pollAdminGames(); loadGames(); } catch (e) { toast(e.message); } });
+      mk('❌', async () => { if (!confirm(`Отклонить «${g.name}»? Игроку придётся делать игру заново.`)) return; try { await api('/api/admin/game-review', { id: g.id, action: 'reject' }); toast('Отклонена'); pollAdminGames(); } catch (e) { toast(e.message); } });
+      box.append(row);
+    }
+  } catch {}
+}
+setInterval(pollAdminGames, 15_000);
+$('#admGameDel').onclick = async () => {
+  const name = $('#admGameName').value.trim();
+  if (!name) return ($('#admMsg').textContent = 'Впиши название игры');
+  if (!confirm(`Удалить игру «${name}» у всех игроков?`)) return;
+  try { const r = await api('/api/admin/game-delete', { name }); $('#admMsg').textContent = `Игра «${r.name}» удалена`; $('#admGameName').value = ''; loadGames(); }
+  catch (e) { $('#admMsg').textContent = e.message; }
 };

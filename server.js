@@ -7,7 +7,7 @@ const scrypt = promisify(crypto.scrypt);
 
 const PORT = process.env.PORT || 3000;
 // Только эти файлы отдаются браузеру
-const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js', 'maker.js', 'sound.js', 'gamemenu.js', 'jailmap.js', 'jailgame.js'];
+const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js', 'maker.js', 'sound.js', 'gamemenu.js', 'jailmap.js', 'jailgame.js', 'ugc.js', 'pyscript.js', 'pyhost.js', 'pyworker.js', 'pybridge.py', 'studio.js', 'ugcplay.js'];
 // убираем пробелы, кавычки и «ИМЯ=», если они попали в значение при копировании
 const env = (name) => (process.env[name] || '').trim()
   .replace(new RegExp('^' + name + '\\s*=\\s*'), '').replace(/^["']|["']$/g, '').trim();
@@ -287,6 +287,68 @@ function readBody(req, max = 30_000) {
   });
 }
 
+
+/* ---------- Игры игроков (редактор «Create») ---------- */
+const UGC = (() => {
+  const f = [path.join(__dirname, 'ugc.js'), path.join(__dirname, 'public', 'ugc.js')].find((p) => fs.existsSync(p));
+  return new Function(fs.readFileSync(f, 'utf8') + ';return UGC;')();
+})();
+const GAME_COST = 100, MAX_GAMES = 5;
+let gamesIdx = { games: {}, order: [] };            // только описания; сама игра лежит отдельно
+function withGames(change) {
+  const run = (locks.get('games') || Promise.resolve()).then(change);
+  locks.set('games', run.catch(() => {}));
+  return run;
+}
+const saveIdx = () => store.save('games', gamesIdx);
+const gameMeta = (g) => ({ id: g.id, name: g.name, desc: g.desc, emoji: g.emoji, owner: g.owner, status: g.status, img: !!g.img, at: g.at });
+const gameOnline = (id) => [...players.values()].filter((p) => p.room === 'g:' + id).length;
+
+// проверка и очистка игры: всё, что не подходит, выкидываем, числа ограничиваем
+function cleanGameData(d) {
+  if (!d || typeof d !== 'object') return { error: 'Игра пустая' };
+  const num = (v, lo, hi, def = 0) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : def);
+  const col = (v, def) => (isColor(v) ? v.toLowerCase() : def);
+  let bad = false;
+  const str = (v, max, def = '') => { const t = String(v ?? def).replace(/\s+/g, ' ').trim().slice(0, max); if (badText(t)) bad = true; return t; };
+  const acts = (list) => (Array.isArray(list) ? list : []).slice(0, 12).map((a) => {
+    const def = UGC.ACTS[a?.t];
+    if (!def) return null;
+    const o = { t: a.t };
+    for (const [k, , kind, max] of def.f) {
+      if (kind === 'text') o[k] = str(a[k], max);
+      else if (kind === 'sound') o[k] = Object.hasOwn(UGC.SOUNDS, a[k]) ? a[k] : 'pop';
+      else o[k] = num(a[k], -max, max, 0);
+    }
+    return o;
+  }).filter(Boolean);
+  const code = (v) => { const t = String(v ?? '').replace(/\r/g, '').slice(0, 6000); for (const ln of t.split('\n')) if (badText(ln)) bad = true; return t; };
+  const out = UGC.blank();
+  out.sky = col(d.sky, out.sky);
+  out.base = { c: col(d.base?.c, out.base.c), size: Math.round(num(d.base?.size, 20, 120, 60)) };
+  out.blocks = (Array.isArray(d.blocks) ? d.blocks : []).slice(0, 500).filter((b) => UGC.TYPES[b?.t]).map((b) => {
+    const t = UGC.TYPES[b.t], o = { t: b.t, x: num(b.x, -100, 100), y: num(b.y, -5, 100), z: num(b.z, -100, 100), sx: num(b.sx, 0.2, 40, t.sx), sy: num(b.sy, 0.1, 40, t.sy), sz: num(b.sz, 0.2, 40, t.sz),
+      c: col(b.c, t.c), solid: b.solid !== false && t.solid !== false ? true : false, touch: acts(b.touch), press: acts(b.press), code: code(b.code) };
+    if (t.c2) o.c2 = col(b.c2, t.c2);
+    return o;
+  });
+  out.npcs = (Array.isArray(d.npcs) ? d.npcs : []).slice(0, 20).map((n) => ({ x: num(n?.x, -100, 100), z: num(n?.z, -100, 100), name: str(n?.name, 16, 'Житель'), say: str(n?.say, 90), walk: n?.walk === true,
+    skin: { head: col(n?.skin?.head, '#9aa0a8'), torso: col(n?.skin?.torso, '#ffffff'), arms: col(n?.skin?.arms, '#ffffff'), legs: col(n?.skin?.legs, '#ffffff') }, scale: num(n?.scale, 0.4, 3, 1),
+    parts: (Array.isArray(n?.parts) ? n.parts : []).slice(0, 8).map((p) => ({ c: col(p?.c, '#ffffff'), sx: num(p?.sx, 0.1, 6, 1), sy: num(p?.sy, 0.1, 6, 1), sz: num(p?.sz, 0.1, 6, 1), ox: num(p?.ox, -6, 6), oy: num(p?.oy, -1, 10), oz: num(p?.oz, -6, 6) })), press: acts(n?.press), code: code(n?.code) }));
+  out.ui = (Array.isArray(d.ui) ? d.ui : []).slice(0, 20).filter((u) => UGC.UIK[u?.k]).map((u) => ({ k: u.k, text: str(u.text, 40), pos: Object.hasOwn(UGC.POS, u.pos) ? u.pos : 'tl', c: col(u.c, '#ffffff'), bg: u.bg ? col(u.bg, '') : '', fs: num(u.fs, 10, 60, 18), x: u.x == null ? null : num(u.x, 0, 100), y: u.y == null ? null : num(u.y, 0, 100), press: acts(u.press), code: code(u.code) }));
+  out.scripts = (Array.isArray(d.scripts) ? d.scripts : []).slice(0, 20).filter((x) => ['start', 'timer', 'score', 'py'].includes(x?.on)).map((x) => ({ on: x.on, code: code(x.code), every: num(x.every, 1, 600, 5), n: num(x.n, 0, 100000, 10), acts: acts(x.acts) }));
+  if (bad) return { error: 'В тексте игры есть запрещённые слова' };
+  return { data: out };
+}
+const loadGameData = async (id) => (await store.get('game:' + id))?.data || null;
+const canSee = (g, key, user) => g && (g.status === 'approved' || g.ownerKey === key || isAdmin(user));
+function removeGame(id) { // убирает игру везде: у всех выходят из неё, плитка пропадает
+  const g = gamesIdx.games[id]; if (!g) return;
+  delete gamesIdx.games[id]; gamesIdx.order = gamesIdx.order.filter((x) => x !== id);
+  for (const [sock, o] of [...players]) if (o.room === 'g:' + id) drop(sock, 4010);
+  store.save('game:' + id, { data: null }).catch(() => {}); store.save('gimg:' + id, { d: null }).catch(() => {});
+}
+
 async function api(req, res, url) {
   if (req.method === 'POST' && url === '/api/register') {
     if (tooMany(req)) return send(res, 429, { error: 'Слишком много попыток, подожди минуту' });
@@ -330,7 +392,7 @@ async function api(req, res, url) {
   // сколько людей сейчас в игре (без обращения к базе)
   if (req.method === 'GET' && url === '/api/online') {
     const count = (room) => [...players.values()].filter((p) => p.room === room).length;
-    return send(res, 200, { obby: count('obby'), fish: count('fish'), jail: jail ? jail.count() : 0 });
+    return send(res, 200, { obby: count('obby'), fish: count('fish'), jail: jail ? jail.count() : 0, ...Object.fromEntries(gamesIdx.order.filter((id) => gamesIdx.games[id]?.status === 'approved').map((id) => [id, gameOnline(id)])) });
   }
 
   const session = await auth(req.headers.authorization);
@@ -371,6 +433,29 @@ async function api(req, res, url) {
       });
       return send(res, 200, { ok: true });
     }
+    if (url === '/api/admin/games') {
+      const list = gamesIdx.order.map((id) => gamesIdx.games[id]).filter(Boolean);
+      return send(res, 200, { pending: list.filter((g) => g.status === 'pending').map(gameMeta), approved: list.filter((g) => g.status === 'approved').map(gameMeta) });
+    }
+    if (url === '/api/admin/game-review') {
+      return withGames(async () => {
+        const g = gamesIdx.games[body.id];
+        if (!g || g.status !== 'pending') return send(res, 404, { error: 'Игры на проверке нет' });
+        if (body.action === 'approve') g.status = 'approved';
+        else { g.status = 'rejected'; store.save('game:' + g.id, { data: null }).catch(() => {}); } // не прошла: переделывать с нуля
+        await saveIdx();
+        send(res, 200, { ok: true, name: g.name, status: g.status });
+      });
+    }
+    if (url === '/api/admin/game-delete') {
+      return withGames(async () => {
+        const nm = String(body.name ?? '').trim().toLowerCase();
+        const g = nm && Object.values(gamesIdx.games).find((x) => x.name.toLowerCase() === nm);
+        if (!g) return send(res, 404, { error: 'Игры с таким названием нет' });
+        removeGame(g.id); await saveIdx();
+        send(res, 200, { ok: true, name: g.name });
+      });
+    }
     if (url === '/api/admin/reset') { // тихо выкидывает всех из выбранного плейса, без сообщений
       const room = body.room === 'obby' || body.room === 'fish' || body.room === 'jail' ? body.room : null;
       if (room === 'jail') { const n = jail ? [...players.values()].filter((o) => !o.bot && jail.active(o)).length : 0; jail?.reset(); return send(res, 200, { ok: true, kicked: n }); }
@@ -383,6 +468,84 @@ async function api(req, res, url) {
     return send(res, 404, { error: 'Не найдено' });
   }
 
+
+  /* ---- игры игроков ---- */
+  if (req.method === 'POST' && url === '/api/game/save') {
+    const body = await readBody(req, 220_000);
+    const { data, error } = cleanGameData(body.data);
+    if (error) return send(res, 400, { error });
+    return withGames(async () => {
+      let g = body.id && gamesIdx.games[body.id];
+      if (g) { if (g.ownerKey !== key || g.status !== 'draft') return send(res, 403, { error: 'Эту игру менять нельзя' }); }
+      else {
+        if (Object.values(gamesIdx.games).filter((x) => x.ownerKey === key).length >= MAX_GAMES) return send(res, 409, { error: `Можно хранить не больше ${MAX_GAMES} игр. Удали ненужную` });
+        const id = 'g' + crypto.randomBytes(5).toString('hex');
+        g = gamesIdx.games[id] = { id, name: 'Моя игра', desc: '', emoji: '🎮', owner: user.nick, ownerKey: key, status: 'draft', at: Date.now() };
+        gamesIdx.order.unshift(id);
+      }
+      const nm = String(body.name ?? '').replace(/\s+/g, ' ').trim();
+      if (nm && nm.length >= 2 && nm.length <= 24 && !badText(nm)) g.name = nm;
+      await store.save('game:' + g.id, { data });
+      await saveIdx();
+      send(res, 200, { game: gameMeta(g) });
+    });
+  }
+  if (req.method === 'GET' && url === '/api/games') {
+    const list = gamesIdx.order.map((id) => gamesIdx.games[id]).filter(Boolean);
+    return send(res, 200, {
+      games: list.filter((g) => g.status === 'approved').map((g) => ({ ...gameMeta(g), online: gameOnline(g.id) })),
+      mine: list.filter((g) => g.ownerKey === key).map(gameMeta)
+    });
+  }
+  if (req.method === 'POST' && url === '/api/game/get') {
+    const { id } = await readBody(req);
+    const g = gamesIdx.games[id];
+    if (!canSee(g, key, user)) return send(res, 404, { error: 'Такой игры нет' });
+    const data = await loadGameData(id);
+    if (!data) return send(res, 404, { error: 'Игра пустая' });
+    return send(res, 200, { game: gameMeta(g), data, mine: g.ownerKey === key });
+  }
+  if (req.method === 'POST' && url === '/api/game/delete') {
+    const { id } = await readBody(req);
+    return withGames(async () => {
+      const g = gamesIdx.games[id];
+      if (!g || g.ownerKey !== key) return send(res, 404, { error: 'Такой игры нет' });
+      if (g.status === 'pending' || g.status === 'approved') return send(res, 409, { error: 'Игру на проверке или опубликованную убрать может только админ' });
+      removeGame(id); await saveIdx();
+      send(res, 200, { ok: true });
+    });
+  }
+  if (req.method === 'POST' && url === '/api/game/publish') {
+    const body = await readBody(req, 220_000);
+    const name = String(body.name ?? '').replace(/\s+/g, ' ').trim(), desc = String(body.desc ?? '').replace(/\s+/g, ' ').trim();
+    if (name.length < 2 || name.length > 24) return send(res, 400, { error: 'Название: от 2 до 24 символов' });
+    if (!/^[A-Za-zА-Яа-яЁё0-9 .,!?+_-]+$/.test(name)) return send(res, 400, { error: 'В названии только буквы, цифры и простые знаки' });
+    if (badText(name) || badText(desc)) return send(res, 400, { error: 'В названии или описании запрещённые слова (18+ и мат нельзя)' });
+    if (desc.length > 200) return send(res, 400, { error: 'Описание: до 200 символов' });
+    const emoji = String(body.emoji ?? '');
+    if (!UGC.EMOJIS.includes(emoji)) return send(res, 400, { error: 'Выбери значок игры' });
+    const img = body.img == null ? null : String(body.img);
+    if (img && (img.length > 80_000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(img))) return send(res, 400, { error: 'Картинка не подходит' });
+    let clean = null;
+    if (body.data) { clean = cleanGameData(body.data); if (clean.error) return send(res, 400, { error: clean.error }); }
+    if (Object.values(gamesIdx.games).some((x) => x.id !== body.id && x.status !== 'rejected' && x.name.toLowerCase() === name.toLowerCase())) return send(res, 409, { error: 'Игра с таким названием уже есть' });
+    return withGames(async () => {
+      const g = gamesIdx.games[body.id];
+      if (!g || g.ownerKey !== key || g.status !== 'draft') return send(res, 404, { error: 'Сначала сохрани игру' });
+      const data = clean?.data || await loadGameData(g.id);
+      if (!data || !data.blocks.length) return send(res, 400, { error: 'В игре пока нет ни одного блока' });
+      const paid = await withUser(key, async (u) => {
+        if ((u.carrots || 0) < GAME_COST) return false;
+        u.carrots -= GAME_COST; await store.save(key, u); return u;
+      });
+      if (!paid) return send(res, 402, { error: `Чтобы опубликовать, нужно ${GAME_COST} морковок` });
+      Object.assign(g, { name, desc, emoji, status: 'pending', img: !!img, at: Date.now() });
+      await store.save('game:' + g.id, { data });
+      if (img) await store.save('gimg:' + g.id, { d: img });
+      await saveIdx();
+      send(res, 200, { game: gameMeta(g), user: publicUser(paid) });
+    });
+  }
   if (req.method === 'GET' && url === '/api/me') return send(res, 200, { user: publicUser(user) });
   if (req.method === 'POST' && url === '/api/save') {
     const body = await readBody(req);
@@ -448,7 +611,7 @@ async function api(req, res, url) {
   send(res, 404, { error: 'Не найдено' });
 }
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.py': 'text/plain; charset=utf-8' };
 const server = http.createServer(async (req, res) => {
   try {
     const url = req.url.split('?')[0];
@@ -468,6 +631,13 @@ const server = http.createServer(async (req, res) => {
       const rec = await store.get(`photo:${ph[1]}:${ph[2]}`);
       if (!rec?.d) { res.writeHead(404); return res.end('no'); }
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable' });
+      return res.end(Buffer.from(rec.d.split(',')[1], 'base64'));
+    }
+    const gi = url.match(/^\/gimg\/(g[a-f0-9]+)$/);
+    if (gi) {
+      const rec = gamesIdx.games[gi[1]]?.img && await store.get('gimg:' + gi[1]);
+      if (!rec?.d) { res.writeHead(404); return res.end('no'); }
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=300' });
       return res.end(Buffer.from(rec.d.split(',')[1], 'base64'));
     }
     if (url === '/pic-obby.jpg' || url === '/pic-fish.jpg' || url === '/pic-jail.jpg') {
@@ -504,7 +674,7 @@ const sendWs = (socket, data) => {
   if (socket.fake) return;
   if (!socket.destroyed && socket.writableLength < 200_000) socket.write(frame(1, Buffer.from(JSON.stringify(data))));
 };
-const viewOf = (o) => ({ id: o.id, nick: o.nick, avatar: { ...o.avatar, designs: designsOf(o.avatar) }, state: o.state, ago: Date.now() - (o.joined || Date.now()) });
+const viewOf = (o) => ({ id: o.id, nick: o.nick, avatar: { ...o.avatar, designs: designsOf(o.avatar) }, state: o.state, ago: Date.now() - (o.joined || Date.now()), ...(o.gameBot ? { b: 1 } : {}) });
 const broadcast = (data, except, room) => { for (const [s, o] of players) if (s !== except && o.room === room) sendWs(s, data); };
 
 function drop(socket, code) {
@@ -605,6 +775,15 @@ async function onMessage(socket, m) {
     if (m.type === 'win') await reward(socket, p);
     return;
   }
+  if (m.type === 'cmd' && p && p.room.startsWith('g:')) { // команда скрипта другому игроку той же игры
+    const CMDS = { teleport: 3, kill: 0, launch: 1, say: 1, speed: 1, score: 1 };
+    if (!Object.hasOwn(CMDS, m.c) || !Array.isArray(m.a) || m.a.length !== CMDS[m.c]) return;
+    const now = Date.now(); if (now - (p.cmdAt || 0) > 1000) { p.cmdAt = now; p.cmdN = 0; } if (++p.cmdN > 40) return;
+    const a = m.a.map((v) => (m.c === 'say' ? String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) : Math.max(-1000, Math.min(1000, Number.isFinite(+v) ? +v : 0))));
+    if (m.c === 'say' && badText(a[0])) return;
+    for (const [sock, o] of players) if (o.id === m.to && o.room === p.room && !o.bot && o !== p) sendWs(sock, { type: 'cmd', from: p.id, c: m.c, a });
+    return;
+  }
   if (p && p.room === 'fish') return fishMessage(socket, p, m);
   if (p && jail?.active(p)) return jail.onMessage(socket, p, m);
   if (m.type !== 'join' || p || socket.joining) return;
@@ -613,7 +792,13 @@ async function onMessage(socket, m) {
   if (!session || socket.destroyed || [...players.values()].filter((o) => !o.bot).length >= 300) return drop(socket, 4003);
   const { user, key } = session;
   for (const [other, o] of players) if (o.key === key) drop(other, 4001);
-  const room = m.room === 'fish' ? 'fish' : m.room === 'jail' && jail ? jail.assign().room : 'obby';
+  let room = m.room === 'fish' ? 'fish' : m.room === 'jail' && jail ? jail.assign().room : 'obby';
+  if (m.room === 'game') { // игра игрока: только опубликованная (или своя / админу на проверку)
+    const g = gamesIdx.games[String(m.gid)];
+    if (!canSee(g, key, user)) return drop(socket, 4003);
+    room = 'g:' + g.id;
+    if ([...players.values()].filter((o) => o.room === room).length >= 56) return drop(socket, 4003);
+  }
   if (room === 'obby' || room === 'fish') { // в комнате до 56 игроков: если занято ботами, один уступает место
     const inRoom = [...players.entries()].filter(([, o]) => o.room === room);
     if (inRoom.length >= 56) { const bot = inRoom.find(([, o]) => o.bot); if (bot) drop(bot[0], 4000); else return drop(socket, 4003); }
@@ -675,9 +860,13 @@ setInterval(() => {
 
 let botsApi = null, jail = null;
 store.get('meta').then((m) => { if (m?.ids) meta = m; }).catch((e) => console.warn('Список ID не загрузился:', e.message))
+  .then(() => store.get('games')).then((d) => { if (d?.games) gamesIdx = d; }).catch((e) => console.warn('Игры не загрузились:', e.message))
   .then(() => store.get('shop')).then((d) => { if (d?.items) shopData = d; }).catch((e) => console.warn('Магазин не загрузился:', e.message)).then(() => {
   botsApi = require('./bots')({ eventOn: eventActive, players, newId: () => nextId++, viewOf, broadcast, drop, cleanAvatar, shopItems: () => shopData.items });
   jail = require('./jail')({ players, newId: () => nextId++, sendWs, broadcast, drop, cleanAvatar, makeBotAvatar: botsApi.makeAvatar, makeBotName: botsApi.makeName, freeBotName: botsApi.freeName });
+  const jmSrc = [path.join(__dirname, 'jailmap.js'), path.join(__dirname, 'public', 'jailmap.js')].find((p) => fs.existsSync(p));
+  require('./ugcbots')({ players, newId: () => nextId++, viewOf, broadcast, drop, cleanAvatar, makeBotAvatar: botsApi.makeAvatar, makeBotName: botsApi.makeName, freeBotName: botsApi.freeName,
+    approvedIds: () => gamesIdx.order.filter((id) => gamesIdx.games[id]?.status === 'approved'), loadData: loadGameData, UGC, JailMap: new Function(fs.readFileSync(jmSrc, 'utf8') + ';return JailMap;')() });
   server.listen(PORT, () => {
     console.log(`Морковьблокс запущен на порту ${PORT}, хранилище: ${store.name}`);
     if (process.env.RENDER && store.name === 'file')
