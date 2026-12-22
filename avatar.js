@@ -395,6 +395,14 @@ function buildAvatar(a) {
     box(0, 4.95, -0.74, 1.4, 0.7, 0.14, c);
     box(0, 5.42, 0.8, 0.18, 0.18, 0.04, '#d8333a');
   }
+  if (a.santa) { // шапка Деда Мороза: красный колпак с белой оторочкой и помпоном
+    const red = '#d8222b', white = '#ffffff';
+    box(0, 5.34, 0, 1.56, 0.36, 1.56, white);
+    box(0, 5.68, 0, 1.3, 0.36, 1.3, red);
+    box(0.1, 5.98, 0, 0.98, 0.3, 0.98, red);
+    box(0.3, 6.24, 0, 0.66, 0.26, 0.66, red);
+    box(0.62, 6.22, 0, 0.34, 0.34, 0.34, white);
+  }
   for (const part of out.slice(from)) part.head = true;
   const madeAcc = a.acc ? smoothDesign(designs[a.acc]) : null;
   const aph = madeAcc?.photos || {};

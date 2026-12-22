@@ -122,6 +122,7 @@ const ITEMS = [
   { slot: 'pants', id: 'shorts', name: '🩳 Шорты' },
   { slot: 'hat', id: 'ushanka', name: '🧢 Шапка-ушанка' },
   { slot: 'glasses', id: 'glasses', name: '😎 Читерские очки', shop: true },
+  { slot: 'santa', id: 'santa', name: '🎅 Шапка Деда Мороза', shop: true },
   { slot: 'shirt', id: 'bear', name: '🐻 Чёрная футболка с мишкой', shop: true },
   { slot: 'suit', id: 'bee', name: '🐝 Костюм пчелки', shop: true }
 ];
@@ -147,7 +148,7 @@ function av(extra = {}, extraDesigns = {}) {
 const MADE_ICON = { shirt: '👕', pants: '👖', acc: '🎩' };
 const catalogItems = () => [...ITEMS, ...Object.values(user.ownedItems || {}).map((d) => ({
   slot: d.kind, id: d.id, name: `${MADE_ICON[d.kind]} ${d.name}`, shop: true, custom: true }))];
-const toggle = (slot) => slot === 'hat' || slot === 'glasses';
+const toggle = (slot) => slot === 'hat' || slot === 'glasses' || slot === 'santa';
 const worn = (it) => it.slot === 'suit' ? user.avatar.shirt === it.id && user.avatar.pants === it.id : toggle(it.slot) ? user.avatar[it.slot] : user.avatar[it.slot] === it.id;
 
 function renderCatalog() {
@@ -162,11 +163,11 @@ function renderCatalog() {
     btn.onclick = () => {
       if ((it.slot === 'shirt' || it.slot === 'pants') && (a.shirt === 'bee' || a.pants === 'bee')) { a.shirt = null; a.pants = null; } // костюм пчелки снимается целиком
       if (it.slot === 'suit') { const on = worn(it); a.shirt = on ? null : it.id; a.pants = on ? null : it.id; }
-      else if (toggle(it.slot)) a[it.slot] = !a[it.slot];
+      else if (toggle(it.slot)) { a[it.slot] = !a[it.slot]; if (a[it.slot] && it.slot === 'hat') a.santa = false; if (a[it.slot] && it.slot === 'santa') a.hat = false; }
       else a[it.slot] = worn(it) ? null : it.id;
       renderCatalog(); changed();
     };
-    if (it.id === 'bee') { row.append(btn); return row; }
+    if (it.id === 'bee' || it.id === 'santa') { row.append(btn); return row; }
     if (it.id === 'bear') { a.colors.bear = '#161616'; row.append(btn); return row; } // мишку перекрасить нельзя
     if (it.custom) { row.append(btn); return row; } // вещи игроков не перекрашиваются
     const picker = colorInput(a.colors[it.id], 'Цвет: ' + it.name, (v) => a.colors[it.id] = v);
@@ -212,7 +213,7 @@ const asShopItem = (d) => ({
 const preview = (item) => shopView?.set(av(item.preview, item.designs));
 function showShop() {
   showCarrots(user.carrots);
-  const all = [...(eventItem() ? [eventItem()] : []), ...SHOP_ITEMS, ...community.map(asShopItem)];
+  const all = [...eventItems(), ...SHOP_ITEMS, ...community.map(asShopItem)];
   $('#shopItems').replaceChildren(...all.map((item) => {
     const row = document.createElement('div'); row.className = 'row';
     const name = document.createElement('button');
@@ -225,7 +226,7 @@ function showShop() {
     buy.disabled = owned;
     buy.onclick = () => buyItem(item);
     row.append(name, buy);
-    if (item.timer) { const w = document.createElement('div'); const t = document.createElement('small'); t.className = 'evtimer'; w.className = 'evwrap'; w.append(row, t); tickTimer(); return w; }
+    if (item.timer) { const w = document.createElement('div'); const t = document.createElement('small'); t.className = 'evtimer'; t.dataset.end = item.end; w.className = 'evwrap'; w.append(row, t); tickTimer(); return w; }
     if (user.admin && item.by) { // админ может убрать неподходящую вещь из магазина
       const ban = document.createElement('button');
       ban.type = 'button'; ban.textContent = '🚫'; ban.title = 'Забанить вещь';
@@ -238,21 +239,28 @@ function showShop() {
     return row;
   }));
 }
-let eventInfo = null;
-const eventItem = () => eventInfo?.active && Date.now() + eventInfo.offset < eventInfo.end
-  ? { id: 'bee', name: '🐝 Костюм пчелки (футболка и штаны)', price: eventInfo.price, preview: { shirt: 'bee', pants: 'bee' }, bought: '🐝', by: 'Морковьблокс', timer: true } : null;
+let eventInfo = null; // { offset, events: [{id, price, end}] } — только те, что сейчас продаются
+const EVENT_LOOK = {
+  bee: { name: '🐝 Костюм пчелки (футболка и штаны)', preview: { shirt: 'bee', pants: 'bee' }, bought: '🐝' },
+  santa: { name: '🎅 Шапка Деда Мороза', preview: { santa: true }, bought: '🎅' }
+};
+const eventItems = () => (eventInfo?.events || []).filter((e) => EVENT_LOOK[e.id] && Date.now() + eventInfo.offset < e.end)
+  .map((e) => ({ id: e.id, price: e.price, end: e.end, by: 'Морковьблокс', timer: true, ...EVENT_LOOK[e.id] }));
 function tickTimer() {
-  const el = $('#shopItems .evtimer');
-  if (!el || !eventInfo?.active) return;
-  let s = Math.floor((eventInfo.end - Date.now() - eventInfo.offset) / 1000);
-  if (s <= 0) { eventInfo = null; showShop(); return; }
-  const d = Math.floor(s / 86400); s %= 86400;
-  const p = (n) => String(n).padStart(2, '0');
-  el.textContent = `Осталось: ${p(d)}:${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`;
+  if (!eventInfo) return;
+  const els = $$('#shopItems .evtimer'); let over = false;
+  for (const el of els) {
+    let s = Math.floor((+el.dataset.end - Date.now() - eventInfo.offset) / 1000);
+    if (s <= 0) { over = true; continue; }
+    const d = Math.floor(s / 86400); s %= 86400;
+    const p = (n) => String(n).padStart(2, '0');
+    el.textContent = `Осталось: ${p(d)}:${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`;
+  }
+  if (over) showShop();
 }
 setInterval(tickTimer, 1000);
 async function loadEvent() {
-  try { const e = await api('/api/event'); eventInfo = e.active ? { ...e, offset: e.now - Date.now() } : null; showShop(); if (eventItem()) preview(eventItem()); } catch { /* без связи */ }
+  try { const e = await api('/api/event'); eventInfo = { events: e.events || [], offset: e.now - Date.now() }; showShop(); if (eventItems()[0]) preview(eventItems()[0]); } catch { /* без связи */ }
 }
 async function loadCommunity() {
   try { community = (await api('/api/shop')).items; showShop(); } catch { /* магазин игроков не загрузился */ }

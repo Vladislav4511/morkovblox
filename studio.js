@@ -31,20 +31,37 @@ const Studio = (() => {
         h('button', { type: 'button', onclick: () => test() }, '▶ Тест'),
         h('button', { type: 'button', onclick: () => save(true) }, '💾'),
         h('button', { type: 'button', class: 'pub', onclick: () => publishDialog() }, '🚀 Выложить')),
-      h('div', { id: 'stCam' },
-        h('button', { type: 'button', onclick: () => (cam.dist = Math.max(5, cam.dist - 4)) }, '＋'),
-        h('button', { type: 'button', onclick: () => (cam.dist = Math.min(90, cam.dist + 4)) }, '－'),
-        h('button', { type: 'button', onclick: () => pan(0, 1) }, '▲'), h('button', { type: 'button', onclick: () => pan(0, -1) }, '▼'),
-        h('button', { type: 'button', onclick: () => pan(-1, 0) }, '◀'), h('button', { type: 'button', onclick: () => pan(1, 0) }, '▶')),
+      h('div', { id: 'stJoyL', class: 'st-joy' }, h('i')), h('div', { id: 'stJoyR', class: 'st-joy' }, h('i')),
       h('div', { id: 'stPanel' }, h('div', { id: 'stTabs' }), h('div', { id: 'stBody' })),
       h('div', { id: 'stModal', hidden: true }));
     document.body.append(root);
-    bindCanvas();
+    bindCanvas(); bindJoy($('#stJoyL'), joyL); bindJoy($('#stJoyR'), joyR);
   }
-  function pan(dx, dz) {
-    const s = Math.max(2, cam.dist * 0.18), fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
+  // два джойстика: левый ходит по месту, правый крутит камеру
+  const joyL = { x: 0, y: 0 }, joyR = { x: 0, y: 0 };
+  function bindJoy(el, v) {
+    const knob = el.firstChild; let id = null;
+    const set = (e) => {
+      const r = el.getBoundingClientRect(), R = r.width / 2;
+      let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R); const d = Math.hypot(dx, dy), m = R * 0.7;
+      if (d > m) { dx = dx / d * m; dy = dy / d * m; }
+      v.x = dx / m; v.y = dy / m; knob.style.transform = `translate(${dx}px,${dy}px)`;
+    };
+    const end = (e) => { if (e.pointerId !== id) return; id = null; v.x = v.y = 0; knob.style.transform = ''; };
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); id = e.pointerId; el.setPointerCapture(id); set(e); });
+    el.addEventListener('pointermove', (e) => { if (e.pointerId === id) set(e); });
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  }
+  function panBy(dx, dz, s) {
+    const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
     cam.tx = Math.max(-60, Math.min(60, cam.tx + (fx * dz - fz * dx) * s));
     cam.tz = Math.max(-60, Math.min(60, cam.tz + (fz * dz + fx * dx) * s));
+  }
+  let lastStamp = 0;
+  function joyStep(stamp) {
+    const dt = Math.min(0.05, Math.max(0, (stamp - lastStamp) / 1000)); lastStamp = stamp;
+    if (joyL.x || joyL.y) panBy(joyL.x, -joyL.y, Math.max(5, cam.dist * 0.6) * dt);
+    if (joyR.x || joyR.y) { cam.yaw -= joyR.x * 2.4 * dt; cam.pitch = Math.max(0.12, Math.min(1.5, cam.pitch + joyR.y * 1.6 * dt)); }
   }
 
   /* ---------- камера и выбор мышкой/пальцем ---------- */
@@ -158,6 +175,7 @@ const Studio = (() => {
   }
   function loop(stamp) {
     if (!active) return;
+    joyStep(stamp);
     if (!testing) draw(stamp / 1000);
     frame = requestAnimationFrame(loop);
   }
@@ -215,9 +233,17 @@ const Studio = (() => {
     show();
   }
 
+  let lastTab = '';
   function panel() {
+    const bodyEl = $('#stBody'), keep = lastTab === tab ? bodyEl.scrollTop : 0; lastTab = tab;
+    // выбранные номера могли устареть после удаления
+    selUi = Math.min(selUi, data.ui.length - 1); selNpc = Math.min(selNpc, data.npcs.length - 1); selScr = Math.min(selScr, data.scripts.length - 1); sel = Math.min(sel, data.blocks.length - 1);
+    try { panelInner(); } catch (e) { console.error(e); bodyEl.replaceChildren(h('p', { class: 'note bad' }, 'Окно не открылось: ' + (e.message || e) + '. Нажми на другую вкладку.')); }
+    bodyEl.scrollTop = keep;
+  }
+  function panelInner() {
     $('#stName').textContent = game?.name || 'Моя игра';
-    const tabs = $('#stTabs'); tabs.replaceChildren(h('button', { type: 'button', onclick: () => { $('#stPanel').classList.toggle('min'); } }, '⇅'), ...TABS.map(([k, n]) => h('button', { type: 'button', class: tab === k ? 'on' : '', onclick: () => { tab = k; panel(); } }, n)));
+    const tabs = $('#stTabs'); tabs.replaceChildren(h('button', { type: 'button', onclick: () => { $('#stPanel').classList.toggle('min'); } }, '⇅'), ...TABS.map(([k, n]) => h('button', { type: 'button', class: tab === k ? 'on' : '', onclick: () => { tab = k; $('#stPanel').classList.remove('min'); panel(); } }, n)));
     const body = $('#stBody'); body.replaceChildren();
     if (tab === 'blocks') {
       body.append(

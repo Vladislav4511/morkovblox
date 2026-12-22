@@ -4,10 +4,10 @@ const Fishing = (() => {
   const root = $('#fishing'), canvas = $('#fworld'), tags = $('#ftags'), loader = $('#floader');
   const SCALE = 0.34, HALF = 0.4, SPEED = 5.2, LOADING = 3000, NAME_DISTANCE = 9, CAST = 5;
   const NPC = { x: 0, z: -2.3 };
-  const NAMES = { karas: 'Карась', okun: 'Окунь', shchuka: 'Щука', yellow: 'Жёлтая рыба', carp: 'Карп', boot: 'Ботинок', pack: 'Пакет' };
+  const NAMES = { karas: 'Карась', okun: 'Окунь', shchuka: 'Щука', yellow: 'Жёлтая рыба', carp: 'Карп', boot: 'Ботинок', pen: 'Ручка', pack: 'Пакет' };
   const RARE = { yellow: true, carp: true }; // остальное — обычной редкости
-  const ICONS = { karas: '🐟', okun: '🐡', shchuka: '🦈', yellow: '🐠', carp: '🎏', boot: '👢', pack: '🛍️' };
-  const PRICES = { karas: 25, okun: 60, shchuka: 120, yellow: 230, carp: 300, boot: 0, pack: 3 };
+  const ICONS = { karas: '🐟', okun: '🐡', shchuka: '🦈', yellow: '🐠', carp: '🎏', boot: '👢', pen: '🖊️', pack: '🛍️' };
+  const PRICES = { karas: 25, okun: 60, shchuka: 120, yellow: 230, carp: 300, boot: 0, pen: 0, pack: 3 };
 
   /* ---------- Мир ---------- */
   const world = [];
@@ -119,11 +119,11 @@ const Fishing = (() => {
     const el = $('#fcatch');
     el.innerHTML = '<b></b><small></small>';
     el.children[0].textContent = `${ICONS[item]} ${NAMES[item]}`;
-    el.children[1].textContent = RARE[item] ? 'Редкая' : (item === 'boot' || item === 'pack') ? 'Мусор' : 'Обычная';
+    el.children[1].textContent = RARE[item] ? 'Редкая' : (item === 'boot' || item === 'pen' || item === 'pack') ? 'Мусор' : 'Обычная';
     el.classList.toggle('rare', !!RARE[item]);
-    Sound.play(RARE[item] ? 'rare' : (item === 'boot' || item === 'pack') ? 'junk' : 'common');
+    Sound.play(RARE[item] ? 'rare' : (item === 'boot' || item === 'pen' || item === 'pack') ? 'junk' : 'common');
     el.hidden = false; el.className = el.className.replace(/ ?pop/g, ''); void el.offsetWidth; el.classList.add('pop');
-    burst(RARE[item] ? 'rare' : (item === 'boot' || item === 'pack') ? 'junk' : 'common');
+    burst(RARE[item] ? 'rare' : (item === 'boot' || item === 'pen' || item === 'pack') ? 'junk' : 'common');
     clearTimeout(catchTimer);
     catchTimer = setTimeout(() => el.hidden = true, 2400);
   }

@@ -38,10 +38,11 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
       colors: { carrot: bright(), stripes: bright(), jeans: hsl(rnd(200, 235), rnd(35, 70), rnd(28, 50)), shorts: hsl(rnd(20, 50), rnd(25, 60), rnd(30, 55)), ushanka: hsl(rnd(0, 360), rnd(25, 70), rnd(25, 55)), glasses: bright() }
     };
     // иногда боты носят настоящие вещи из магазина
-    const items = [...Object.values(shopItems()), { kind: 'glasses' }, { kind: 'bear' }, ...(eventOn() ? [{ kind: 'bee' }, { kind: 'bee' }] : [])];
-    if (chance(+(process.env.BOT_ITEM_CHANCE ?? 0.1))) {
+    const items = [...Object.values(shopItems()), { kind: 'glasses' }, { kind: 'bear' }, ...(eventOn('bee') ? [{ kind: 'bee' }, { kind: 'bee' }] : [])];
+    if (eventOn('santa') && chance(+(process.env.BOT_SANTA_CHANCE ?? 0.12))) { a.santa = true; a.hat = false; } // шапка Деда Мороза встречается заметно чаще других вещей
+    else if (chance(+(process.env.BOT_ITEM_CHANCE ?? 0.1))) {
       const it = pick(items);
-      if (it.kind === 'bee') { a.shirt = 'bee'; a.pants = 'bee'; } else if (it.kind === 'glasses') a.glasses = true; else if (it.kind === 'bear') a.shirt = 'bear';
+      if (it.kind === 'bee') { a.shirt = 'bee'; a.pants = 'bee'; } else if (it.kind === 'santa') { a.santa = true; a.hat = false; } else if (it.kind === 'glasses') a.glasses = true; else if (it.kind === 'bear') a.shirt = 'bear';
       else if (it.kind === 'shirt') a.shirt = it.id; else if (it.kind === 'pants') a.pants = it.id; else a.acc = it.id;
     }
     return a;
@@ -345,7 +346,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
   function rollCatch(lv) {
     const t = Math.min(1, (lv - 1) / 9), u = Math.max(0, (lv - 10) / 5);
     const junk = lv <= 10 ? 55 - 35 * t : 20 - 12 * u, com = lv <= 10 ? 30 + 20 * t : 50 - 28 * u, r = Math.random() * 100;
-    if (r < junk) return pick([0, 3]);
+    if (r < junk) return chance(0.22) ? 3 : 0; // ботинок и ручка — 0, пакет — 3 (реже)
     if (r < junk + com) { const q = Math.random(); return q < 0.5 ? 25 : q < 0.82 ? 60 : 120; }
     return chance(0.35) ? 300 : 230;
   }
@@ -354,7 +355,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
   const countIn = (room) => [...players.values()].filter((p) => p.room === room).length;
   function join(room) {
     const socket = { fake: true, destroyed: false, writableLength: 0, write() {}, end() { this.destroyed = true; }, destroy() { this.destroyed = true; } };
-    const avatar = cleanAvatar(makeAvatar(), [...Object.keys(shopItems()), 'glasses', 'bear', ...(eventOn() ? ['bee'] : [])]);
+    const avatar = cleanAvatar(makeAvatar(), [...Object.keys(shopItems()), 'glasses', 'bear', ...(eventOn('bee') ? ['bee'] : []), ...(eventOn('santa') ? ['santa'] : [])]);
     const nick = makeName();
     const b = { id: newId(), joined: Date.now(), key: 'bot:' + nick, room, nick, avatar, bot: true, dirty: true, socket,
       state: { x: 0, y: 0, z: 0, yaw: 0, vy: 0, moving: false, ground: true, lv: 1, rod: 0, bite: false, cx: 0, cz: 0 },
@@ -380,7 +381,7 @@ module.exports = function startBots({ eventOn = () => false, players, newId, vie
     const now = Date.now();
     for (const b of [...bots]) {
       if (!players.has(b.socket)) { bots.delete(b); usedNames.delete(b.nick); continue; } // выкинули (сброс сервера)
-      if (b.leaveSoon || now > b.leaveAt || (b.avatar.shirt === 'bee' && !eventOn())) leave(b); // распродажа кончилась — костюм у ботов пропадает
+      if (b.leaveSoon || now > b.leaveAt || (b.avatar.shirt === 'bee' && !eventOn('bee')) || (b.avatar.santa && !eventOn('santa'))) leave(b); // распродажа кончилась — вещь у ботов пропадает
     }
     for (const r of ROOMS) {
       const mine = [...bots].filter((b) => b.room === r).length;

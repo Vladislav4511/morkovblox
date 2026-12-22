@@ -374,3 +374,12 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 .st-ref{font-size:.72rem;line-height:1.35;border:1px dashed var(--line);border-radius:8px;padding:6px;max-height:110px;overflow:auto}
 .st-ref p{margin:0 0 4px}
 @media (orientation:landscape) and (max-height:560px){#stPanel{width:42%;top:40px}#stCam{right:calc(42% + 8px)}#stCanvas{width:58%}.st-card{max-height:94%}.st-code{min-height:80px}}
+
+/* джойстики редактора */
+#stCam{display:none}
+.st-joy{position:absolute;bottom:calc(36% + 12px);width:92px;height:92px;border-radius:50%;background:rgba(255,255,255,.3);border:2px solid rgba(255,255,255,.7);z-index:3;touch-action:none;display:flex;align-items:center;justify-content:center}
+.st-joy i{width:40px;height:40px;border-radius:50%;background:rgba(40,50,70,.75);border:2px solid #fff;pointer-events:none}
+#stJoyL{left:14px}#stJoyR{right:14px}
+#stPanel{min-height:130px}
+@media (orientation:landscape) and (max-height:560px){.st-joy{bottom:14px}#stJoyR{right:calc(42% + 14px)}}
+#stPanel.min{min-height:0}

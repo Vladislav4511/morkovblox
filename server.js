@@ -76,11 +76,16 @@ function cleanColors(input, defaults) {
   return out;
 }
 // что продаётся в магазине и за сколько морковок
-const SHOP = { glasses: 15, bear: 4, bee: 30 };
+const SHOP = { glasses: 15, bear: 4, bee: 30, santa: 10 };
 // временная распродажа: Костюм пчелки. Время считает только сервер, поэтому часы на телефоне ничего не меняют.
 // 19 декабря 00:00 по Омску (UTC+6) — 21 декабря 00:00 по Омску
 const EVENT = { id: 'bee', start: Date.parse(process.env.EVENT_START || '2026-12-18T18:00:00Z'), end: Date.parse(process.env.EVENT_END || '2026-12-20T18:00:00Z') };
-const eventActive = () => Date.now() >= EVENT.start && Date.now() < EVENT.end;
+// Шапка Деда Мороза: в магазине до 30 декабря 01:00 по Омску (UTC+6), у ботов до 6 января 00:00 по Омску
+const SANTA = { id: 'santa', start: Date.parse(process.env.SANTA_START || '2026-12-21T18:00:00Z'), end: Date.parse(process.env.SANTA_END || '2026-12-29T19:00:00Z'), botsEnd: Date.parse(process.env.SANTA_BOTS_END || '2027-01-05T18:00:00Z') };
+const EVENTS = [EVENT, SANTA];
+const eventActive = (id = 'bee') => { const e = EVENTS.find((x) => x.id === id); return !!e && Date.now() >= e.start && Date.now() < e.end; };
+// у ботов вещь держится дольше, чем идёт продажа
+const botItemOn = (id) => (id === 'santa' ? Date.now() >= SANTA.start && Date.now() < SANTA.botsEnd : eventActive(id));
 /* ---------- Вещи, которые делают игроки ---------- */
 const MAKE_COST = 50, MAX_PRICE = 3000, GRID = 16, MAX_ITEMS = 300, MAX_PER_PLAYER = 20;
 let shopData = { items: {}, order: [] }; // order: сначала новые
@@ -185,6 +190,7 @@ function cleanAvatar(a, owned = []) {
     acc: custom(a?.acc, 'acc') ? a.acc : null,
     hat: a?.hat === true,
     glasses: a?.glasses === true && owned.includes('glasses'),
+    santa: a?.santa === true && owned.includes('santa'),
     colors: { ...cleanColors(a?.colors, DEFAULT_AVATAR.colors), bear: DEFAULT_AVATAR.colors.bear }
   };
 }
@@ -203,7 +209,7 @@ const userKey = (nick) => 'user:' + nick.toLowerCase();
 /* ---------- Рыбалка: рубли, улов и удочка ---------- */
 const FISH = {
   karas: { name: 'Карась', price: 25 }, okun: { name: 'Окунь', price: 60 }, shchuka: { name: 'Щука', price: 120 }, yellow: { name: 'Жёлтая рыба', price: 230 }, carp: { name: 'Карп', price: 300 },
-  boot: { name: 'Ботинок', price: 0 }, pack: { name: 'Пакет', price: 3 }
+  boot: { name: 'Ботинок', price: 0 }, pen: { name: 'Ручка', price: 0 }, pack: { name: 'Пакет', price: 3 }
 };
 const MAX_ROD = 15;
 const rodPrice = (level) => 50 * 2 ** (level - 1); // каждая прокачка вдвое дороже
@@ -223,7 +229,7 @@ function rollFish(level) {
   if (process.env.FISH_FORCE) return process.env.FISH_FORCE;
   const [junk, common] = tiers(level), r = Math.random() * 100;
   const pickW = (w) => { let n = Math.random() * Object.values(w).reduce((a, b) => a + b, 0); for (const [k, v] of Object.entries(w)) if ((n -= v) < 0) return k; return Object.keys(w)[0]; };
-  if (r < junk) return pickW({ boot: 1, pack: 1 });
+  if (r < junk) return pickW({ boot: 45, pen: 33, pack: 22 });
   if (r < junk + common) return pickW({ karas: 40, okun: 14 + 3 * level, shchuka: 2 + 2.2 * level });
   return pickW({ yellow: 65, carp: 35 });
 }
@@ -560,7 +566,7 @@ async function api(req, res, url) {
     const { item } = await readBody(req);
     const made = typeof item === 'string' ? shopData.items[item] : null;
     if (!Object.hasOwn(SHOP, item) && !made) return send(res, 400, { error: 'Такого товара нет' });
-    if (item === EVENT.id && !eventActive()) return send(res, 400, { error: 'Такого товара нет' });
+    if (EVENTS.some((e) => e.id === item) && !eventActive(item)) return send(res, 400, { error: 'Такого товара нет' });
     const price = made ? made.price : SHOP[item];
     const credit = await withUser(key, async (u) => {
       if ((u.owned || []).includes(item)) return send(res, 409, { error: 'Уже куплено' });
@@ -578,7 +584,7 @@ async function api(req, res, url) {
     return;
   }
   if (req.method === 'GET' && url === '/api/event') // пока распродажи нет — ничего не сообщаем
-    return send(res, 200, eventActive() ? { active: true, id: EVENT.id, price: SHOP.bee, now: Date.now(), end: EVENT.end } : { active: false });
+    return send(res, 200, { now: Date.now(), events: EVENTS.filter((e) => eventActive(e.id)).map((e) => ({ id: e.id, price: SHOP[e.id], end: e.end })) });
   if (req.method === 'GET' && url === '/api/shop')
     return send(res, 200, { items: shopData.order.map((id) => pubItem(shopData.items[id])) });
   if (req.method === 'POST' && url === '/api/create') {
@@ -862,7 +868,7 @@ let botsApi = null, jail = null;
 store.get('meta').then((m) => { if (m?.ids) meta = m; }).catch((e) => console.warn('Список ID не загрузился:', e.message))
   .then(() => store.get('games')).then((d) => { if (d?.games) gamesIdx = d; }).catch((e) => console.warn('Игры не загрузились:', e.message))
   .then(() => store.get('shop')).then((d) => { if (d?.items) shopData = d; }).catch((e) => console.warn('Магазин не загрузился:', e.message)).then(() => {
-  botsApi = require('./bots')({ eventOn: eventActive, players, newId: () => nextId++, viewOf, broadcast, drop, cleanAvatar, shopItems: () => shopData.items });
+  botsApi = require('./bots')({ eventOn: botItemOn, players, newId: () => nextId++, viewOf, broadcast, drop, cleanAvatar, shopItems: () => shopData.items });
   jail = require('./jail')({ players, newId: () => nextId++, sendWs, broadcast, drop, cleanAvatar, makeBotAvatar: botsApi.makeAvatar, makeBotName: botsApi.makeName, freeBotName: botsApi.freeName });
   const jmSrc = [path.join(__dirname, 'jailmap.js'), path.join(__dirname, 'public', 'jailmap.js')].find((p) => fs.existsSync(p));
   require('./ugcbots')({ players, newId: () => nextId++, viewOf, broadcast, drop, cleanAvatar, makeBotAvatar: botsApi.makeAvatar, makeBotName: botsApi.makeName, freeBotName: botsApi.freeName,
