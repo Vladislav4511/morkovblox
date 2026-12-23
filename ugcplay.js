@@ -461,11 +461,25 @@ const Play = (() => {
     if (me.y < -30) respawn();
     npcStep(dt);
   }
+  // камера позади своего персонажа; перед стеной подъезжает ближе
+  function behind(head, dir, far) {
+    let ok = 0.3;
+    for (let d = 0.6; d <= far; d += 0.3) {
+      const p = [head[0] - dir[0] * d, head[1] - dir[1] * d, head[2] - dir[2] * d];
+      if (p[1] < 0.2 || solids.some((s) => Math.abs(p[0] - s.pos[0]) < s.size[0] / 2 + 0.15 && Math.abs(p[1] - s.pos[1]) < s.size[1] / 2 + 0.15 && Math.abs(p[2] - s.pos[2]) < s.size[2] / 2 + 0.15)) break;
+      ok = d;
+    }
+    return ok;
+  }
   function draw(dt) {
-    const eye = [me.x, me.y + 1.6, me.z], cp = Math.cos(camPitch);
-    const project = r.begin(eye, [eye[0] + Math.sin(camYaw) * cp, eye[1] - Math.sin(camPitch), eye[2] + Math.cos(camYaw) * cp], Math.min(1.25, Math.max(0.75, canvas.clientWidth / canvas.clientHeight * 1.6)), 0.1);
+    const cp = Math.cos(camPitch), dir = [Math.sin(camYaw) * cp, -Math.sin(camPitch), Math.cos(camYaw) * cp];
+    const hero = data.hero, third = hero && hero.view !== 'first', sc0 = hero?.scale || 1;
+    let eye = [me.x, me.y + 1.6 * sc0, me.z];
+    if (third) { const d = behind(eye, dir, 4 + 2 * sc0); eye = [eye[0] - dir[0] * d, eye[1] - dir[1] * d + 0.3, eye[2] - dir[2] * d]; }
+    const project = r.begin(eye, [eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]], Math.min(1.25, Math.max(0.75, canvas.clientWidth / canvas.clientHeight * 1.6)), 0.1);
     if (!project) return;
     for (const b of statics) if (Math.abs(b.pos[0] - me.x) < 90 && Math.abs(b.pos[2] - me.z) < 90) r.box(b);
+    if (third) { animate(me.pose ||= createPose(), dt, { moving: me.moving, ground: me.ground, vy: me.vy || 0 }); r.avatar(npcBoxes(hero), me.x, me.y + me.pose.bob * sc0, me.z, me.yaw, SCALE * sc0, me.pose); }
     data.npcs.forEach((n, i) => {
       const s = npcState[i], sc = n.scale || 1; animate(s.pose, dt, { moving: s.moving, ground: s.ground, vy: s.vy || 0 });
       r.avatar(npcBoxes(n), s.x, s.y + s.pose.bob * sc, s.z, s.yaw, SCALE * sc, s.pose);
@@ -479,7 +493,7 @@ const Play = (() => {
       p.x += (to.x - p.x) * k; p.y += (to.y - p.y) * k; p.z += (to.z - p.z) * k;
       p.yaw += Math.atan2(Math.sin(to.yaw - p.yaw), Math.cos(to.yaw - p.yaw)) * k;
       animate(p.pose, dt, to);
-      r.avatar(p.boxes, p.x, p.y + p.pose.bob, p.z, p.yaw, SCALE, p.pose);
+      r.avatar(hero ? npcBoxes(hero) : p.boxes, p.x, p.y + p.pose.bob * sc0, p.z, p.yaw, SCALE * sc0, p.pose);
       const at = project([p.x, p.y + 2.35, p.z]);
       if (at && Math.hypot(p.x - me.x, p.z - me.z) < NAME_DISTANCE) { p.tag.hidden = false; p.tag.style.transform = `translate(${at[0]}px, ${at[1]}px) translate(-50%, -100%)`; } else p.tag.hidden = true;
     }

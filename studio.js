@@ -16,7 +16,7 @@ const Studio = (() => {
     for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
     return e;
   };
-  const touch = () => { dirty = true; };
+  const touch = () => { dirty = true; renderUI(); };
   const round = (v, s = 0.5) => Math.round(v / s) * s;
   const fix = (v) => +(+v).toFixed(2);
 
@@ -27,12 +27,20 @@ const Studio = (() => {
     root.append(canvas,
       h('div', { id: 'stTop' },
         h('button', { type: 'button', onclick: () => leave() }, '←'),
+        h('button', { type: 'button', id: 'stAIBtn', onclick: () => { const p = $('#stAI'); p.hidden = !p.hidden; } }, '🤖 Помощник'),
         h('b', { id: 'stName' }, ''),
         h('button', { type: 'button', onclick: () => test() }, '▶ Тест'),
         h('button', { type: 'button', onclick: () => save(true) }, '💾'),
         h('button', { type: 'button', class: 'pub', onclick: () => publishDialog() }, '🚀 Выложить')),
       h('div', { id: 'stJoyL', class: 'st-joy' }, h('i')), h('div', { id: 'stJoyR', class: 'st-joy' }, h('i')),
       h('div', { id: 'stPanel' }, h('div', { id: 'stTabs' }), h('div', { id: 'stBody' })),
+      h('div', { id: 'stUI' }),
+      h('div', { id: 'stAI', hidden: true },
+        h('div', { class: 'ai-head' }, h('b', {}, '🤖 Помощник'), h('button', { type: 'button', onclick: () => { $('#stAI').hidden = true; } }, '✕')),
+        h('div', { id: 'stAILog' }),
+        h('div', { class: 'ai-form' },
+          h('textarea', { id: 'stAIText', rows: 2, maxlength: 1000, placeholder: 'Например: построй корабль' }),
+          h('button', { type: 'button', id: 'stAISend', onclick: () => askHelper() }, '➤'))),
       h('div', { id: 'stModal', hidden: true }));
     document.body.append(root);
     bindCanvas(); bindJoy($('#stJoyL'), joyL); bindJoy($('#stJoyR'), joyR);
@@ -129,8 +137,21 @@ const Studio = (() => {
     panel();
   }
   function bindCanvas() {
-    const pts = new Map(); let moved = 0, startAt = null, pinch = 0;
-    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) { moved = 0; startAt = { x: e.clientX, y: e.clientY }; } pinch = 0; });
+    const pts = new Map(); let moved = 0, startAt = null, pinch = 0, drag = null;
+    const local = (e) => { const rc = canvas.getBoundingClientRect(); return [e.clientX - rc.left, e.clientY - rc.top]; };
+    const grab = (e) => { // взяли блок или персонажа
+      drag = null; if (tool !== 'select') return;
+      const hit = pick(...local(e)); if (!hit || hit.kind === 'ground') return;
+      const o = hit.kind === 'block' ? data.blocks[hit.i] : data.npcs[hit.i];
+      drag = { o, kind: hit.kind, i: hit.i, h: hit.p[1], dx: o.x - hit.p[0], dz: o.z - hit.p[2], on: false };
+    };
+    const dragTo = (e) => { // тянем по горизонтали на высоте, за которую взяли
+      const ray = rayAt(...local(e)); if (Math.abs(ray.d[1]) < 1e-3) return;
+      const t = (drag.h - ray.o[1]) / ray.d[1]; if (t <= 0) return;
+      const L = data.base.size / 2, lim = (v) => fix(Math.max(-L, Math.min(L, round(v, 0.5))));
+      drag.o.x = lim(ray.o[0] + ray.d[0] * t + drag.dx); drag.o.z = lim(ray.o[2] + ray.d[2] * t + drag.dz); dirty = true;
+    };
+    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) { moved = 0; startAt = { x: e.clientX, y: e.clientY }; grab(e); } else drag = null; pinch = 0; });
     canvas.addEventListener('pointermove', (e) => {
       const p = pts.get(e.pointerId); if (!p) return;
       if (pts.size === 2) {
@@ -139,11 +160,17 @@ const Studio = (() => {
         const d1 = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) cam.dist = Math.max(5, Math.min(90, cam.dist * pinch / d1)); pinch = d1; moved = 99; void d0; return;
       }
       const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
+      if (moved > 10 && drag) {
+        if (!drag.on) { drag.on = true; if (drag.kind === 'block') { tab = 'blocks'; sel = drag.i; } else { tab = 'npc'; selNpc = drag.i; } panel(); }
+        dragTo(e); return;
+      }
       if (moved > 10) { cam.yaw -= dx * 0.008; cam.pitch = Math.max(0.12, Math.min(1.5, cam.pitch + dy * 0.006)); }
     });
     const up = (e) => {
       if (!pts.has(e.pointerId)) return;
       const was = pts.size; pts.delete(e.pointerId);
+      if (drag?.on) { drag = null; panel(); return; }
+      drag = null;
       if (was === 1 && moved <= 10 && e.type === 'pointerup') { const rc = canvas.getBoundingClientRect(); tap(e.clientX - rc.left, e.clientY - rc.top); }
     };
     canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
@@ -173,6 +200,50 @@ const Studio = (() => {
     if (tab === 'blocks' && data.blocks[sel]) frameBox(data.blocks[sel], '#ffd23f');
     void aspect;
   }
+  /* ---------- UI игры прямо в редакторе ---------- */
+  const UIPOS = { tl: 'left:2%;top:2%', tc: 'left:50%;top:2%;transform:translateX(-50%)', tr: 'right:2%;top:2%', ml: 'left:2%;top:45%', mc: 'left:50%;top:45%;transform:translate(-50%,-50%)', mr: 'right:2%;top:45%', bl: 'left:2%;bottom:2%', bc: 'left:50%;bottom:2%;transform:translateX(-50%)', br: 'right:2%;bottom:2%' };
+  let uiDrag = null;
+  function renderUI() {
+    if (!root || !data || uiDrag) return;
+    $('#stUI').replaceChildren(...data.ui.map((u, i) => {
+      const e = h('div', { class: (u.k === 'button' ? 'ui-btn' : 'ui-label') + (tab === 'ui' && i === selUi ? ' on' : '') }, u.k === 'score' ? `${u.text} 0` : u.text || ' ');
+      e.style.cssText = u.x != null && u.y != null ? `left:${u.x}%;top:${u.y}%;transform:translate(-50%,-50%)` : (UIPOS[u.pos] || UIPOS.tl);
+      if (u.k === 'button') e.style.borderColor = u.c; else e.style.color = u.c;
+      if (u.fs) e.style.fontSize = u.fs + 'px'; if (u.bg) e.style.background = u.bg;
+      let start = null;
+      e.addEventListener('pointerdown', (ev) => { ev.preventDefault(); e.setPointerCapture(ev.pointerId); const b = e.getBoundingClientRect(); start = { x: ev.clientX, y: ev.clientY, dx: b.left + b.width / 2 - ev.clientX, dy: b.top + b.height / 2 - ev.clientY }; uiDrag = { moved: false }; });
+      e.addEventListener('pointermove', (ev) => {
+        if (!start || (!uiDrag.moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6)) return;
+        uiDrag.moved = true;
+        const a = $('#stUI').getBoundingClientRect();
+        u.x = Math.round(Math.max(0, Math.min(100, (ev.clientX + start.dx - a.left) / a.width * 100)));
+        u.y = Math.round(Math.max(0, Math.min(100, (ev.clientY + start.dy - a.top) / a.height * 100)));
+        e.style.left = u.x + '%'; e.style.top = u.y + '%'; e.style.right = e.style.bottom = 'auto'; e.style.transform = 'translate(-50%,-50%)';
+      });
+      const end = () => { if (!start) return; start = null; const moved = uiDrag.moved; uiDrag = null; if (moved) dirty = true; tab = 'ui'; selUi = i; $('#stPanel').classList.remove('min'); panel(); };
+      e.addEventListener('pointerup', end); e.addEventListener('pointercancel', end);
+      return e;
+    }));
+  }
+
+  /* ---------- чат с помощником ---------- */
+  function aiSay(cls, text, ...extra) {
+    const log = $('#stAILog'), m = h('div', { class: 'ai-msg ' + cls }, text, ...extra);
+    log.append(m); log.scrollTop = log.scrollHeight; return m;
+  }
+  function askHelper() {
+    const input = $('#stAIText'), text = input.value.trim().slice(0, 1000);
+    if (!text) return;
+    input.value = '';
+    aiSay('me', text);
+    const selected = tab === 'blocks' && sel >= 0 ? { block: sel + 1 } : tab === 'npc' && selNpc >= 0 ? { npc: selNpc + 1 } : null;
+    const res = Helper.run(U, text, data, { x: cam.tx, z: cam.tz }, selected);
+    const before = JSON.stringify(data), done = U.applyOps(data, res.ops);
+    const undo = done ? h('button', { type: 'button', onclick: (e) => { Object.assign(data, JSON.parse(before)); touch(); panel(); e.target.disabled = true; e.target.textContent = 'Отменено'; } }, '↩ Отменить') : null;
+    aiSay('bot', res.reply, undo ? h('div', {}, undo) : null);
+    if (done) { touch(); panel(); }
+  }
+
   function loop(stamp) {
     if (!active) return;
     joyStep(stamp);
@@ -240,6 +311,7 @@ const Studio = (() => {
     selUi = Math.min(selUi, data.ui.length - 1); selNpc = Math.min(selNpc, data.npcs.length - 1); selScr = Math.min(selScr, data.scripts.length - 1); sel = Math.min(sel, data.blocks.length - 1);
     try { panelInner(); } catch (e) { console.error(e); bodyEl.replaceChildren(h('p', { class: 'note bad' }, 'Окно не открылось: ' + (e.message || e) + '. Нажми на другую вкладку.')); }
     bodyEl.scrollTop = keep;
+    renderUI();
   }
   function panelInner() {
     $('#stName').textContent = game?.name || 'Моя игра';
@@ -250,7 +322,7 @@ const Studio = (() => {
         h('div', { class: 'st-row' },
           h('button', { type: 'button', class: tool === 'select' ? 'on' : '', onclick: () => { tool = 'select'; panel(); } }, '👆 Выбрать'),
           ...Object.entries(U.TYPES).map(([k, t]) => h('button', { type: 'button', class: tool === 'place' && placeType === k ? 'on' : '', onclick: () => { tool = 'place'; placeType = k; panel(); } }, `${t.icon} ${t.name}`))),
-        h('p', { class: 'note' }, tool === 'place' ? `Нажми на платформу или блок, чтобы поставить: ${U.TYPES[placeType].name}` : 'Нажми на блок, чтобы выбрать. Тяни пальцем — вращать, двумя — приблизить.'));
+        h('p', { class: 'note' }, tool === 'place' ? `Нажми на платформу или блок, чтобы поставить: ${U.TYPES[placeType].name}` : 'Нажми на блок, чтобы выбрать. Тяни блок или персонажа, чтобы передвинуть. Пустое место — вращать, два пальца — приблизить.'));
       const b = data.blocks[sel];
       if (b) {
         const d = U.TYPES[b.t];
@@ -407,9 +479,11 @@ const Studio = (() => {
     r ||= createRenderer(canvas);
     if (!r) return opts.notify('Этот браузер не поддерживает 3D (WebGL)');
     game = options.game ? { ...options.game } : { name: 'Моя игра' };
-    data = options.data || U.blank(); data.npcs ||= []; data.ui ||= []; data.scripts ||= []; data.blocks.forEach((b) => { b.code ||= ''; });
+    data = options.data || U.blank(); data.npcs ||= []; data.hero ||= null; data.ui ||= []; data.scripts ||= []; data.blocks.forEach((b) => { b.code ||= ''; });
     PyHost.ensure(); cam = { tx: 0, ty: 0, tz: 0, dist: 24, yaw: 0.6, pitch: 0.75 }; tool = 'select'; tab = 'blocks'; sel = selNpc = selUi = selScr = -1; dirty = false; testing = false;
     $('#stModal').hidden = true; root.hidden = false; active = true;
+    uiDrag = null; $('#stAI').hidden = true; $('#stAILog').replaceChildren(); $('#stAIText').value = '';
+    aiSay('bot', 'Привет! Напиши, что сделать, и я примусь за работу. Например: «построй корабль, 3 пальмы и сделай море» или «стань пиратом». Напиши «помощь», чтобы увидеть больше.');
     panel(); frame = requestAnimationFrame(loop);
   }
   const stop = () => { active = false; cancelAnimationFrame(frame); if (root) root.hidden = true; };

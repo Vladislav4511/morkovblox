@@ -37,7 +37,7 @@ const UGC = (() => {
   };
   const UIK = { text: { name: 'Надпись', icon: '🔤' }, button: { name: 'Кнопка', icon: '🔘' }, score: { name: 'Счётчик очков', icon: '🔢' } };
 
-  const blank = () => ({ v: 1, sky: '#86bfe9', base: { c: '#8a8d93', size: 60 }, blocks: [], npcs: [], ui: [], scripts: [] });
+  const blank = () => ({ v: 1, sky: '#86bfe9', base: { c: '#8a8d93', size: 60 }, blocks: [], npcs: [], ui: [], scripts: [], hero: null });
   const newBlock = (type, x, y, z) => {
     const d = TYPES[type];
     const b = { t: type, x, y, z, sx: d.sx, sy: d.sy, sz: d.sz, c: d.c, solid: d.solid, touch: structuredClone(d.touch || []), press: [], code: '' };
@@ -91,5 +91,71 @@ const UGC = (() => {
     });
     return out;
   }
-  return { PYENV, EMOJIS, SOUNDS, POS, TYPES, ACTS, UIK, blank, newBlock, newNpc, solidsOf, spawnOf, boxesOf };
+  // команды помощника в редакторе. Номера (index) — как в редакторе, с 1; после удаления внутри одного ответа номера не сдвигаются
+  function applyOps(data, ops) {
+    const n = (v, lo, hi, def) => (v !== null && v !== '' && Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +(+v).toFixed(2))) : def);
+    const col = (v, def) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : def);
+    const str = (v, max, def) => (typeof v === 'string' ? v.slice(0, max) : def);
+    const acts = (v) => (Array.isArray(v) ? v.filter((a) => a && Object.hasOwn(ACTS, a.t)).slice(0, 12) : null);
+    const refs = { block: [...data.blocks], npc: [...data.npcs], ui: [...data.ui], script: [...data.scripts] };
+    const LIST = { block: 'blocks', npc: 'npcs', ui: 'ui', script: 'scripts' }, MAX = { block: 500, npc: 20, ui: 20, script: 20 };
+    const block = (o, q) => {
+      o.x = n(q.x, -100, 100, o.x); o.y = n(q.y, -5, 100, o.y); o.z = n(q.z, -100, 100, o.z);
+      o.sx = n(q.sx, 0.2, 40, o.sx); o.sy = n(q.sy, 0.1, 40, o.sy); o.sz = n(q.sz, 0.2, 40, o.sz);
+      o.c = col(q.color, o.c); if (o.c2) o.c2 = col(q.color2, o.c2);
+      if (typeof q.group === 'string') o.g = q.group.slice(0, 30);
+      o.code = str(q.code, 6000, o.code); o.touch = acts(q.touch) || o.touch; o.press = acts(q.press) || o.press;
+    };
+    const npc = (o, q) => {
+      o.x = n(q.x, -100, 100, o.x); o.z = n(q.z, -100, 100, o.z); o.name = str(q.name, 16, o.name); o.say = str(q.say, 90, o.say);
+      for (const k of ['head', 'torso', 'arms', 'legs']) o.skin[k] = col(q[k], o.skin[k]);
+      o.scale = n(q.scale, 0.4, 3, o.scale || 1); if (typeof q.walk === 'boolean') o.walk = q.walk; o.code = str(q.code, 6000, o.code);
+      if (Array.isArray(q.parts)) o.parts = q.parts.slice(0, 8).map((p) => ({ c: col(p?.c ?? p?.color, '#ffffff'), sx: n(p?.sx, 0.1, 6, 1), sy: n(p?.sy, 0.1, 6, 1), sz: n(p?.sz, 0.1, 6, 1), ox: n(p?.ox, -6, 6, 0), oy: n(p?.oy, -1, 10, 0), oz: n(p?.oz, -6, 6, 0) }));
+    };
+    const ui = (o, q) => {
+      o.text = str(q.text, 40, o.text); if (q.x != null) o.x = n(q.x, 0, 100, o.x ?? 50); if (q.y != null) o.y = n(q.y, 0, 100, o.y ?? 50);
+      if ((o.x == null) !== (o.y == null)) { o.x ??= 50; o.y ??= 50; }
+      if (Object.hasOwn(POS, q.pos)) { o.pos = q.pos; o.x = o.y = null; }
+      o.c = col(q.color, o.c); if (q.bg !== undefined) o.bg = q.bg === '' ? '' : col(q.bg, o.bg); o.fs = n(q.size, 10, 60, o.fs || 18);
+      o.code = str(q.code, 6000, o.code);
+    };
+    const script = (o, q) => { o.code = str(q.code, 6000, o.code); };
+    const fill = { block, npc, ui, script };
+    let done = 0;
+    for (const q of (Array.isArray(ops) ? ops : []).slice(0, 600)) {
+      if (!q || typeof q.op !== 'string') continue;
+      if (q.op === 'set_world') { data.sky = col(q.sky, data.sky); data.base.c = col(q.ground, data.base.c); data.base.size = n(q.size, 20, 120, data.base.size); done++; continue; }
+      if (q.op === 'set_hero') { // персонаж игрока
+        const h = data.hero || { name: '', skin: { head: '#f2b880', torso: '#3a7bd5', arms: '#f2b880', legs: '#2c6e3a' }, scale: 1, parts: [], view: 'third' };
+        if (q.off) data.hero = null;
+        else { npc(h, q); if (q.view === 'first' || q.view === 'third') h.view = q.view; data.hero = h; }
+        done++; continue;
+      }
+      if (q.op === 'clear') {
+        for (const k of Object.keys(LIST)) if (q.what === 'all' || q.what === LIST[k]) { data[LIST[k]].length = 0; done++; }
+        continue;
+      }
+      const [verb, kind] = q.op.split('_');
+      if (!Object.hasOwn(LIST, kind)) continue;
+      const list = data[LIST[kind]];
+      if (verb === 'add') {
+        if (list.length >= MAX[kind]) continue;
+        let o;
+        if (kind === 'block') {
+          if (!Object.hasOwn(TYPES, q.type)) continue;
+          if (q.type === 'spawn') { const i = list.findIndex((b) => b.t === 'spawn'); if (i >= 0) list.splice(i, 1); }
+          o = newBlock(q.type, 0, 0, 0);
+        } else if (kind === 'npc') o = newNpc(0, 0);
+        else if (kind === 'ui') { if (!Object.hasOwn(UIK, q.kind)) continue; o = { k: q.kind, text: q.kind === 'score' ? 'Очки:' : q.kind === 'button' ? 'Кнопка' : 'Надпись', pos: q.kind === 'button' ? 'mr' : 'tl', c: '#ffffff', fs: 18, bg: '', x: null, y: null, press: [], code: '' }; }
+        else o = { on: 'py', every: 5, n: 10, acts: [], code: '' };
+        fill[kind](o, q); list.push(o); refs[kind].push(o); done++;
+      } else {
+        const o = refs[kind][Math.round(+q.index) - 1], i = list.indexOf(o);
+        if (i < 0) continue;
+        if (verb === 'delete') { list.splice(i, 1); done++; } else if (verb === 'update') { fill[kind](o, q); done++; }
+      }
+    }
+    return done;
+  }
+  return { applyOps, PYENV, EMOJIS, SOUNDS, POS, TYPES, ACTS, UIK, blank, newBlock, newNpc, solidsOf, spawnOf, boxesOf };
 })();

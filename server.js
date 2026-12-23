@@ -7,7 +7,7 @@ const scrypt = promisify(crypto.scrypt);
 
 const PORT = process.env.PORT || 3000;
 // Только эти файлы отдаются браузеру
-const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js', 'maker.js', 'sound.js', 'gamemenu.js', 'jailmap.js', 'jailgame.js', 'ugc.js', 'pyscript.js', 'pyhost.js', 'pyworker.js', 'pybridge.py', 'studio.js', 'ugcplay.js'];
+const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js', 'maker.js', 'sound.js', 'gamemenu.js', 'jailmap.js', 'jailgame.js', 'ugc.js', 'pyscript.js', 'pyhost.js', 'pyworker.js', 'pybridge.py', 'studio.js', 'library.js', 'helper.js', 'ugcplay.js'];
 // убираем пробелы, кавычки и «ИМЯ=», если они попали в значение при копировании
 const env = (name) => (process.env[name] || '').trim()
   .replace(new RegExp('^' + name + '\\s*=\\s*'), '').replace(/^["']|["']$/g, '').trim();
@@ -331,10 +331,16 @@ function cleanGameData(d) {
   const code = (v) => { const t = String(v ?? '').replace(/\r/g, '').slice(0, 6000); for (const ln of t.split('\n')) if (badText(ln)) bad = true; return t; };
   const out = UGC.blank();
   out.sky = col(d.sky, out.sky);
+  if (d.hero && typeof d.hero === 'object') {
+    const h = d.hero;
+    out.hero = { name: str(h.name, 16), view: h.view === 'first' ? 'first' : 'third', scale: num(h.scale, 0.4, 3, 1),
+      skin: { head: col(h.skin?.head, '#f2b880'), torso: col(h.skin?.torso, '#3a7bd5'), arms: col(h.skin?.arms, '#f2b880'), legs: col(h.skin?.legs, '#2c6e3a') },
+      parts: (Array.isArray(h.parts) ? h.parts : []).slice(0, 8).map((p) => ({ c: col(p?.c, '#ffffff'), sx: num(p?.sx, 0.1, 6, 1), sy: num(p?.sy, 0.1, 6, 1), sz: num(p?.sz, 0.1, 6, 1), ox: num(p?.ox, -6, 6), oy: num(p?.oy, -1, 10), oz: num(p?.oz, -6, 6) })) };
+  }
   out.base = { c: col(d.base?.c, out.base.c), size: Math.round(num(d.base?.size, 20, 120, 60)) };
   out.blocks = (Array.isArray(d.blocks) ? d.blocks : []).slice(0, 500).filter((b) => UGC.TYPES[b?.t]).map((b) => {
     const t = UGC.TYPES[b.t], o = { t: b.t, x: num(b.x, -100, 100), y: num(b.y, -5, 100), z: num(b.z, -100, 100), sx: num(b.sx, 0.2, 40, t.sx), sy: num(b.sy, 0.1, 40, t.sy), sz: num(b.sz, 0.2, 40, t.sz),
-      c: col(b.c, t.c), solid: b.solid !== false && t.solid !== false ? true : false, touch: acts(b.touch), press: acts(b.press), code: code(b.code) };
+      ...(b.g ? { g: str(b.g, 30) } : {}), c: col(b.c, t.c), solid: b.solid !== false && t.solid !== false ? true : false, touch: acts(b.touch), press: acts(b.press), code: code(b.code) };
     if (t.c2) o.c2 = col(b.c2, t.c2);
     return o;
   });

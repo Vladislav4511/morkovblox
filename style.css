@@ -383,3 +383,21 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 #stPanel{min-height:130px}
 @media (orientation:landscape) and (max-height:560px){.st-joy{bottom:14px}#stJoyR{right:calc(42% + 14px)}}
 #stPanel.min{min-height:0}
+
+/* UI игры внутри редактора */
+#stUI{position:absolute;left:0;right:0;top:44px;bottom:36%;pointer-events:none;z-index:4}
+#stUI>div{position:absolute;pointer-events:auto;touch-action:none;cursor:move;user-select:none;-webkit-user-select:none;font-weight:900;font-size:1.1rem;white-space:nowrap;max-width:60%;overflow:hidden;text-shadow:0 2px 6px #000a;border-radius:10px;padding:2px 8px}
+#stUI .ui-btn{background:#000a;border:3px solid #fff;color:#fff;border-radius:14px;padding:6px 14px;text-shadow:none}
+#stUI .on{outline:3px dashed #ffd23f}
+#stPanel.min~#stUI{bottom:44px}
+/* чат с помощником слева */
+#stAI{position:absolute;left:0;top:44px;bottom:36%;width:min(300px,82%);z-index:6;display:flex;flex-direction:column;background:var(--card,#fff);color:var(--text,#2b1d14);border:2px solid var(--line);border-radius:0 14px 14px 0;overflow:hidden}
+#stAI[hidden]{display:none}
+.ai-head{display:flex;justify-content:space-between;align-items:center;padding:4px 8px;border-bottom:2px solid var(--line)}
+#stAILog{flex:1;overflow:auto;padding:6px;display:flex;flex-direction:column;gap:6px}
+.ai-msg{padding:6px 8px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.ai-msg.me{align-self:flex-end;background:#f47a20;color:#fff}.ai-msg.bot{align-self:flex-start;background:rgba(128,128,128,.18)}.ai-msg.err{color:#e8505b}
+.ai-form{display:flex;gap:4px;padding:6px;border-top:2px solid var(--line)}
+#stAIText{flex:1;min-width:0;resize:none;border:2px solid var(--line);border-radius:8px;padding:4px 6px;font-family:inherit;user-select:text;-webkit-user-select:text}
+#stAISend{padding:4px 12px}
+@media (orientation:landscape) and (max-height:560px){#stUI{right:42%;bottom:0;top:40px}#stPanel.min~#stUI{bottom:0}#stAI{top:40px;bottom:0}}
