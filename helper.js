@@ -13,7 +13,7 @@ const Helper = (() => {
   const HERO = /(^| )(стань|стать|станет|превратись|преврати (меня|игрока)|сделай (меня|игрока|из меня)|хочу быть|буду|играть за|играю за|игрок (был|будет|стал|играл|в)|чтобы (игрок|я) |я (был|буду|стал)|мой персонаж|за кого играть|одень меня|оденься)/;
 
   /* ---------- слова и их основы ---------- */
-  const END = 'иями ями ами ого его ому ему ыми ими ой ей ом ем ый ий ая яя ое ее ую юю ых их ам ям ах ях ов ев ою ею а я о е ы и у ю ь й'.split(' ');
+  const END = 'иями ями ами ого его ому ему ыми ими ой ей ом ем ым им ый ий ая яя ое ее ую юю ых их ам ям ах ях ов ев ою ею а я о е ы и у ю ь й'.split(' ');
   const ALIAS = { льв: 'лев', замк: 'замок', орл: 'орел', цветк: 'цветок', щенк: 'щенок', зайц: 'заяц', ежа: 'еж', ежом: 'еж', ежик: 'еж', пса: 'собак', пес: 'собак', песик: 'собак', собачк: 'собак', котик: 'кот', котенок: 'кот', котенк: 'кот', киса: 'кошк', домик: 'дом', кораблик: 'корабл', тачк: 'машин', автомобил: 'машин', машинк: 'машин', самолетик: 'самолет', деревц: 'дерев', кост: 'костер', костр: 'костер', козл: 'козел', елочк: 'елк', ел: 'елк', муравь: 'мурав', динозаврик: 'динозавр', дракончик: 'дракон', робот: 'робот', роботик: 'робот', зайчик: 'заяц', мишк: 'медвед', лисичк: 'лис', волшебниц: 'волшебник', танчик: 'танк', паровоз: 'поезд', аэроплан: 'самолет', фотрес: 'замок', крепост: 'замок', многоэтажк: 'небоскреб', тарелк: 'тарелк', нло: 'тарелк', ёлк: 'елк' };
   const stem = (w) => {
     let s = w;
@@ -67,14 +67,33 @@ const Helper = (() => {
     return move(bx, bz - d / 2 - 2);
   }
   const block = (U, type, x, y, z, extra = {}) => { const d = U.TYPES[type]; return { op: 'add_block', type, x, y, z, sx: d.sx, sy: d.sy, sz: d.sz, ...extra }; };
-  function build(U, thing, n, k, color, data, view, ops) {
-    const parts = L.partsOf(thing, color).map((p) => { const d = U.TYPES[p.type]; return { op: 'add_block', type: p.type, x: p.x * k, y: p.y * k, z: p.z * k, sx: p.sx * k, sy: p.sy * k, sz: p.sz * k, group: thing.name, ...(p.type === 'cube' || p.type === 'plate' || color || d ? { color: p.color } : {}) }; });
+  function build(U, thing, n, k, color, material, data, view, ops) {
+    const base = L.partsOf(thing, color);
+    const parts = (material ? L.dress(base, material) : base).map((p) => { const d = U.TYPES[p.type]; return { op: 'add_block', type: p.type, x: p.x * k, y: p.y * k, z: p.z * k, sx: p.sx * k, sy: p.sy * k, sz: p.sz * k, group: thing.name, ...(p.solid === false ? { solid: false } : {}), ...(p.type === 'cube' || p.type === 'plate' || color || d ? { color: p.color } : {}) }; });
     let made = 0;
     for (let i = 0; i < n; i++) {
       if (data.blocks.length + ops.filter((o) => o.op === 'add_block').length + parts.length > 500) break;
       ops.push(...place(parts, data, view, ops)); made++;
     }
     return made;
+  }
+
+  // проём спереди у «дома»: центр дома — по крыше (плита 7×7), дверь на 3 блока вперёд
+  function door(U, shut, data, view, ops) {
+    const houses = () => [...data.blocks.map((b, i) => ({ ...b, i: i + 1 })), ...ops.filter((o) => o.op === 'add_block').map((o) => ({ ...o, g: o.group, t: o.type }))].filter((b) => b.g === 'дом');
+    if (shut && !houses().length) build(U, L.THINGS.find((x) => x.name === 'дом'), 1, 1, null, null, data, view, ops);
+    const all = houses(), roofs = all.filter((b) => b.t === 'plate');
+    const doors = [];
+    let changed = 0;
+    for (const r of roofs) {
+      const k = r.sx / 7, at = all.find((b) => b.t !== 'plate' && Math.abs(b.x - r.x) < 0.1 && Math.abs(b.z - (r.z + 3 * k)) < 0.1);
+      if (shut && !at && data.blocks.length + ops.filter((o) => o.op === 'add_block').length < 500) { ops.push({ op: 'add_block', type: 'cube', x: r.x, y: r.y - 3 * k, z: r.z + 3 * k, sx: 2 * k, sy: 3 * k, sz: 0.5 * k, color: '#7a4a26', group: 'дом' }); changed++; }
+      if (!shut && at?.i) doors.push(at.i);
+    }
+    doors.sort((a, b) => b - a).forEach((index) => { ops.push({ op: 'delete_block', index }); changed++; });
+    if (!roofs.length) return 'Дома с крышей в игре нет. Напиши «построй дом».';
+    if (shut) return changed ? `Закрыл дверь: ${changed}. Теперь в дом не зайти (запрыгнуть на крышу можно).` : 'Дверь уже закрыта.';
+    return changed ? `Открыл дверь: ${changed}.` : 'Дверь уже открыта.';
   }
 
   function addNpc(data, view, ops, k, make) {
@@ -92,7 +111,9 @@ const Helper = (() => {
 
   function behavior(t) {
     const speed = has(t, 'быстр') ? 7 : has(t, 'медлен') ? 2 : 4;
-    const found = L.BEHAVE.filter(([, re]) => re.test(t));
+    let found = L.BEHAVE.filter(([, re]) => re.test(t));
+    // «за мной бегать» — это ходит за игроком, а не гуляет
+    if (found.some(([name]) => name === 'ходит за игроком')) found = found.filter(([name]) => name !== 'гуляет');
     // в скрипте может быть только один обработчик касания и один бесконечный цикл — берём первые
     let loop = '', touch = '', first = '';
     for (const [, , code] of found) {
@@ -104,15 +125,113 @@ const Helper = (() => {
   }
 
   /* ---------- подсказки ---------- */
-  const total = () => L.THINGS.length + L.CHARS.length * 2 + L.WORLDS.length + L.BUTTONS.length + L.RULES.length + L.BEHAVE.length;
-  const LISTS = [[/постро|здани|предмет|объект/, 'Постройки', L.THINGS], [/персонаж|геро|нпс|скин|костюм/, 'Персонажи', L.CHARS], [/мир|неб|погод/, 'Миры', L.WORLDS], [/кноп/, 'Кнопки', L.BUTTONS], [/правил|режим|скрипт/, 'Правила', L.RULES], [/поведен|действи/, 'Поведение', L.BEHAVE.map(([name]) => ({ name }))]];
-  const HELP = () => `Я знаю ${total()} команд. Напиши, что нужно, например:\n• построй корабль и 3 пальмы, сделай море\n• стань «пиратом» (или: чтобы игрок был в персонаже кот)\n• добавь дракона, который ходит за мной и убивает\n• добавь кнопку суперпрыжок\n• правило раунды\n• покрась замок в розовый, удали корабль, очисти всё\nСписки: «список построек», «список персонажей», «список миров», «список кнопок», «список правил», «список поведений».`;
+  const uiTotal = (U) => L.BUTTONS.length + Object.keys(U.SOUNDS).length + L.PHRASES.length + L.WIDGETS.length + L.NPCBUTTONS.length + L.MENUS.length + L.STYLES.length;
+  const total = (U) => L.THINGS.length * (1 + L.MATERIALS.length) + L.CHARS.length * 2 + L.WORLDS.length + L.RULES.length + L.BEHAVE.length + uiTotal(U) - 1; // «батутный парк» — и постройка, и материал
+  const LISTS = [[/постро|здани|предмет|объект/, 'Постройки', L.THINGS], [/персонаж|геро|нпс|скин|костюм/, 'Персонажи', L.CHARS], [/мир|неб|погод/, 'Миры', L.WORLDS], [/материал/, 'Материалы', L.MATERIALS], [/меню/, 'Меню', L.MENUS], [/фраз/, 'Фразы для кнопок', L.PHRASES.map((name) => ({ name }))], [/виджет|экран/, 'Виджеты', L.WIDGETS], [/пульт/, 'Пульт персонажей', L.NPCBUTTONS], [/оформ|стил/, 'Оформление UI', L.STYLES.map((name) => ({ name }))], [/^.*(ui|уи|интерфейс)/, 'Для UI', ['кнопки', 'звуки', 'фразы', 'меню', 'виджеты', 'пульт', 'оформление'].map((x) => ({ name: 'список ' + (x === 'звуки' ? 'звуков' : x === 'фразы' ? 'фраз' : x === 'виджеты' ? 'виджетов' : x === 'пульт' ? 'пульта' : x === 'кнопки' ? 'кнопок' : x === 'оформление' ? 'оформления' : x) }))], [/звук/, 'Звуки для кнопок', null], [/кноп/, 'Кнопки', L.BUTTONS], [/правил|режим|скрипт/, 'Правила', L.RULES], [/поведен|действи/, 'Поведение', L.BEHAVE.map(([name]) => ({ name }))]];
+  const HELP = (U) => `Я знаю ${total(U)} команд. Напиши, что нужно, например:\n• построй корабль и 3 пальмы, сделай море\n• стань «пиратом» (или: чтобы игрок был в персонаже кот)\n• добавь дракона, который ходит за мной и убивает\n• построй ледяной замок, лавовый мост\n• добавь кнопку суперпрыжок, меню скорости, таймер на экране\n• передвинь кнопку вверх, пульт персонажей\n• правило раунды\n• покрась замок в розовый, удали корабль, очисти всё\nСписки: «список построек», «список персонажей», «список миров», «список кнопок», «список правил», «список поведений», «список материалов», «список UI».`;
   const near = (w) => {
     const q = w.map(stem).filter((x) => x.length >= 4 && !/^(\d+|построй|добавь|сделай|постав|созда)/.test(x));
     const all = [...THINGS, ...CHARS, ...WORLDS];
     return [...new Set(all.filter((e) => q.some((x) => e.s.some((y) => y.startsWith(x.slice(0, 4))))).map((e) => e.item.name))].slice(0, 6);
   };
   const BRANDS = /марио|соник|пикач|покемон|человек паук|бэтмен|супермен|халк|эльза|микки|шрек|винни|чебурашк|смешарик|фредди|аниматрон|хагги|скибиди|симпсон|губка боб|спанч|гарри поттер|крипер|стив из/;
+
+  // взрослое и кровавое помощник не делает
+  const BANNED = /(^|[^а-яa-z])(18\s*\+|порн|секс|эротик|интим|голый|голая|голые|голую|голым|обнажен|раздет|стриптиз|проститут|сиськ|сосок|писю|пенис|член(?![а-я]*ы команд)|вагин|porn|sex|nude|naked|blood|gore|кровь|крови|кровью|кровав|кровищ|окровавл|расчлен|расчленен|кишки|кишок|трупы?($|[^а-я])|отрубленн|выпотрош)/;
+
+  /* ---------- UI ---------- */
+  const SLOTS = [82, 18, 61, 39].flatMap((x) => [13, 25, 37, 49, 61].map((y) => [x, y]));
+  const uiCount = (data, ops) => data.ui.length + ops.filter((o) => o.op === 'add_ui').length;
+  function addUi(data, ops, o) {
+    if (uiCount(data, ops) >= 20) return 0;
+    const taken = [...data.ui, ...ops.filter((x) => x.op === 'add_ui')];
+    const free = SLOTS.find(([x, y]) => !taken.some((u) => u.x != null && Math.abs(u.x - x) < 18 && Math.abs(u.y - y) < 11)) || SLOTS[0];
+    ops.push({ op: 'add_ui', x: free[0], y: free[1], ...o });
+    return uiCount(data, ops);
+  }
+  const cap = (s) => s[0].toUpperCase() + s.slice(1);
+  const POSWORDS = [[/лев\S* верхн|верхн\S* лев/, 'tl'], [/прав\S* верхн|верхн\S* прав/, 'tr'], [/лев\S* нижн|нижн\S* лев|внизу слева|снизу слева/, 'bl'], [/прав\S* нижн|нижн\S* прав|внизу справа|снизу справа/, 'br'], [/вверху слева|сверху слева/, 'tl'], [/вверху справа|сверху справа/, 'tr'], [/(вверх|наверх|сверху|вверху)/, 'tc'], [/(вниз|снизу|внизу)/, 'bc'], [/(влево|налево|слева)/, 'ml'], [/(вправо|направо|справа)/, 'mr'], [/(в центр|по центру|посередине|в середин)/, 'mc']];
+  const posOf = (t) => POSWORDS.find(([re]) => re.test(t))?.[1];
+
+  // всё про интерфейс: пульт, меню, виджеты, кнопки, надписи и их оформление. null — просьба не про UI
+  function uiCommand(U, t, full, quote, w, data, ops) {
+    const color = colorOf(w.find((x) => colorOf(x)) || '');
+    const stems = w.map(stem);
+    const exact = (list) => find(list, w);
+    const about = /(^| )(кнопк|кнопок|надпис|текст|счетчик|меню|пульт|интерфейс|ui|уи|на экране)/.test(t);
+
+    // оформление того, что уже есть
+    const edit = has(t, 'передвинь|перемести|подвинь|переименуй|увеличь|уменьши|покрась|перекрась|фон') && /(^| )(кнопк|кнопок|надпис|текст|счетчик|интерфейс)/.test(t);
+    if (edit) {
+      const only = /(^| )(кнопк|кнопок)/.test(t) ? 'button' : /(^| )(надпис|текст)/.test(t) ? 'text' : /(^| )счетчик/.test(t) ? 'score' : null;
+      let list = data.ui.map((u, i) => [u, i + 1]).filter(([u]) => !only || u.k === only);
+      if (!list.length) return 'Такого на экране пока нет.';
+      if (/(кнопку|надпись|счетчик)( |$)/.test(t) || has(t, 'последн')) list = list.slice(-1);
+      let change = null, what = '';
+      if (has(t, 'переименуй') && quote) { change = { text: quote }; what = 'Переименовал'; }
+      else if (has(t, 'передвинь|перемести|подвинь') && posOf(t)) { change = { pos: posOf(t) }; what = 'Передвинул'; }
+      else if (has(t, 'увеличь|уменьши')) { list.forEach(([u, i]) => ops.push({ op: 'update_ui', index: i, size: Math.max(10, Math.min(60, (u.fs || 18) + (has(t, 'увеличь') ? 8 : -6))) })); return 'Изменил размер.'; }
+      else if (color) { change = has(t, 'фон') ? { bg: color } : { color }; what = 'Покрасил'; }
+      if (!change) return 'Напиши, что изменить: «передвинь кнопку вверх», «фон кнопок синий», «увеличь кнопки».';
+      list.forEach(([, index]) => ops.push({ op: 'update_ui', index, ...change }));
+      return `${what}: ${list.length}.`;
+    }
+
+    const npcB = exact(NPCB) || (has(t, 'пульт') ? { all: true } : null);
+    if (npcB && (about || !has(t, 'пусть'))) {
+      const n = data.npcs.length + ops.filter((o) => o.op === 'add_npc').length;
+      if (!n) return 'Сначала добавь персонажей, потом пульт.';
+      const list = npcB.all ? L.NPCBUTTONS : [npcB.item];
+      let made = 0;
+      for (const b of list) if (addUi(data, ops, { kind: 'button', text: cap(b.name), code: b.code(n), ...(color ? { color } : {}) })) made++;
+      return made ? `Добавил кнопки для персонажей: ${made}.` : 'Больше 20 элементов UI нельзя.';
+    }
+    const menu = exact(MENUS);
+    if (menu) {
+      let made = 0;
+      for (const name of menu.item.buttons) { const b = L.BUTTONS.find((x) => x.name === name); if (addUi(data, ops, { kind: 'button', text: cap(b.name), code: b.code, ...(color ? { color } : {}) })) made++; }
+      return made ? `Добавил «${menu.item.name}»: кнопок ${made}.` : 'Больше 20 элементов UI нельзя.';
+    }
+    const widget = exact(WIDGETS);
+    if (widget) {
+      if (data.scripts.length + ops.filter((o) => o.op === 'add_script').length >= 20) return 'Больше 20 скриптов нельзя.';
+      const id = addUi(data, ops, { kind: 'text', text: cap(widget.item.name), ...(color ? { color } : {}) });
+      if (!id) return 'Больше 20 элементов UI нельзя.';
+      ops.push({ op: 'add_script', code: widget.item.code(id) });
+      return `Добавил: ${widget.item.name}.`;
+    }
+
+    const ui = w.find((x) => /^(кнопк|надпис|текст|счетчик)/.test(x) && t.includes(x));
+    if (!ui) return null;
+    const pos = posOf(t);
+    const put = (o) => addUi(data, ops, { ...o, ...(color ? { color } : {}), ...(pos ? { pos, x: null, y: null } : {}) });
+    if (!/^кнопк/.test(ui)) {
+      const kind = /^счетчик/.test(ui) ? 'score' : 'text';
+      return put({ kind, ...(quote ? { text: quote } : {}) }) ? (kind === 'score' ? 'Добавил счётчик очков.' : 'Добавил надпись.') : 'Больше 20 элементов UI нельзя.';
+    }
+    const rest = words(full.replace(/кнопк[а-я]*/, ' ').replace(/[«"“][^»"”]*[»"”]/g, ' '));
+    const done = (title) => `Добавил кнопку «${title}», она уже работает.`;
+    const button = (title, code) => (put({ kind: 'button', text: title, code }) ? done(title) : 'Больше 20 элементов UI нельзя.');
+    // кнопка со звуком
+    if (rest.some((x) => /^звук/.test(x))) {
+      const snd = find(SOUNDS(U), rest);
+      if (snd) return button(quote || snd.item.title, `play("${snd.item.id}")`);
+    }
+    // кнопка с фразой: из списка или своя в кавычках
+    if (has(t, 'говор|сказать|скажет|фраз|пишет|кричит')) {
+      const p = find(PHRASES, rest);
+      const said = quote || p?.item.name;
+      if (said) return button(cap(said).slice(0, 40), `say(${JSON.stringify(cap(said))})`);
+    }
+    const m = find(BUTTONS, rest) || (quote && find(BUTTONS, words(quote)));
+    if (m) return button(quote || cap(m.item.name), m.item.code);
+    const p = find(PHRASES, rest);
+    if (p) return button(quote || cap(p.item.name), `say(${JSON.stringify(cap(p.item.name))})`);
+    return put({ kind: 'button', text: quote || 'Кнопка', code: '' }) ? 'Добавил кнопку. Что она делает, выбери из «список кнопок» или напиши в UI → Python.' : 'Больше 20 элементов UI нельзя.';
+  }
+  const NPCB = index(L.NPCBUTTONS), MENUS = index(L.MENUS), WIDGETS = index(L.WIDGETS), PHRASES = index(L.PHRASES.map((name) => ({ name })));
+  let soundIndex = null;
+  const SOUNDS = (U) => (soundIndex ||= index(Object.entries(U.SOUNDS).map(([id, title]) => ({ name: title, title, id }))));
 
   /* ---------- одна команда ---------- */
   function one(U, raw, data, view, selected, ops) {
@@ -123,16 +242,23 @@ const Helper = (() => {
     const colorAt = (m) => w.find((x, i) => colorOf(x) && !(m && i >= m.at && i < m.at + m.len));
     const colorFor = (m) => { const c = colorAt(m); return c ? colorOf(c) : null; };
 
-    if (has(t, 'список|покажи (все )?(постро|персонаж|мир|кноп|правил|повед)|какие (есть )?(постро|персонаж|мир|кноп|правил)')) {
+    if (has(t, 'список|покажи (все )?(постро|персонаж|мир|кноп|правил|повед|материал|меню|фраз|виджет|звук)|какие (есть )?(постро|персонаж|мир|кноп|правил|материал|меню|фраз|виджет|звук)')) {
       const l = LISTS.find(([re]) => re.test(t));
-      return l ? `${l[1]} (${l[2].length}): ${l[2].map((x) => x.name).join(', ')}.` : HELP();
+      const items = l && (l[2] || Object.values(U.SOUNDS).map((name) => ({ name })));
+      return l ? `${l[1]} (${items.length}): ${items.map((x) => x.name).join(', ')}.` : HELP(U);
     }
-    if (has(t, 'сколько команд')) return `Команд: ${total()}. Построек ${L.THINGS.length}, персонажей ${L.CHARS.length} (каждого можно добавить в игру или стать им), миров ${L.WORLDS.length}, кнопок ${L.BUTTONS.length}, правил ${L.RULES.length}, видов поведения ${L.BEHAVE.length}. Цвета, размеры и количество не считаю.`;
+    if (has(t, 'сколько команд')) return `Команд: ${total(U)}. Построек ${L.THINGS.length} (каждую можно обычной или в ${L.MATERIALS.length} материалах), персонажей ${L.CHARS.length} (каждого можно добавить в игру или стать им), миров ${L.WORLDS.length}, команд для UI ${uiTotal(U)}, правил ${L.RULES.length}, видов поведения ${L.BEHAVE.length}. Цвета, размеры и количество не считаю.`;
+    if (BANNED.test(full)) return 'Такое я не делаю: без 18+ и крови. Попроси что-нибудь другое.';
     if (BRANDS.test(full)) return 'Известных героев из игр и мультиков не делаю. Придумай своего или возьми из «список персонажей».';
 
     // вид камеры
     if (/от (1|первого) лица|вид из глаз/.test(t)) { ops.push({ op: 'set_hero', view: 'first' }); return 'Камера от первого лица.'; }
     if (/от (3|третьего) лица|камер[аую] (за спиной|сзади)|вид сзади/.test(t)) { ops.push({ op: 'set_hero', view: 'third' }); return 'Камера от третьего лица: видно своего персонажа.'; }
+
+    // дверь в доме
+    const shut = /нельзя (было )?(заходить|зайти|входить|войти)|не (мог[а-я]* |смог[а-я]* )(заходить|зайти|входить|войти)|(закрой|запри|заблокируй)[а-я]* (дверь|двери|вход|дом)|(дом|домик)[а-я]* без (входа|двери)/.test(t);
+    const open = /(открой|отопри) (дверь|двери|вход|дом)|можно (было )?(заходить|зайти|входить|войти)/.test(t);
+    if ((shut || open) && /(^| )(дом|двер|вход)/.test(t)) return door(U, shut, data, view, ops);
 
     // игрок в персонаже
     const unhero = /стань (собой|обычн)|(стать|быть) (собой|обычн)|(убери|удали|сними|отмени) (мой |с меня )?(костюм|скин|облик)|(убери|удали) персонажа (у )?игрока|игрок (стал |был )?обычн/.test(t);
@@ -175,6 +301,13 @@ const Helper = (() => {
       return done ? `Удалил: ${done}.` : 'Такого в игре нет.';
     }
 
+    // интерфейс
+    if (!has(t, DEL) && !/(^| )(правило|скрипт)( |$)/.test(t)) { const r = uiCommand(U, t, full, quote, w, data, ops); if (r) return r; }
+
+    // правила
+    const rule = find(RULES, words(full.replace(/(^| )(правило|скрипт)(?= |$)/g, ' '))) || find(RULES, words(full.replace(/(^| )(правило|режим|скрипт|игру)(?= |$)/g, ' ')));
+    if (rule && (has(t, 'правил|режим|скрипт') || (!thing && !char))) { ops.push({ op: 'add_script', code: rule.item.code }); return `Добавил правило «${rule.item.name}». Проверь в «▶ Тест».`; }
+
     // покрасить
     if (has(t, PAINT)) {
       const color = colorFor(null);
@@ -192,26 +325,6 @@ const Helper = (() => {
       list.forEach(([, i]) => ops.push({ op: 'update_block', index: i, color }));
       return list.length ? `Покрасил: ${list.length}.` : 'Красить пока нечего.';
     }
-
-    // правила
-    const rule = find(RULES, words(full.replace(/(^| )(правило|скрипт)(?= |$)/g, ' '))) || find(RULES, words(full.replace(/(^| )(правило|режим|скрипт|игру)(?= |$)/g, ' ')));
-    if (rule && (has(t, 'правил|режим|скрипт') || (!thing && !char && !bare.some((x) => /^(кнопк|надпис)/.test(x))))) { ops.push({ op: 'add_script', code: rule.item.code }); return `Добавил правило «${rule.item.name}». Проверь в «▶ Тест».`; }
-
-    // кнопки, надписи, счётчик
-    const ui = bare.find((x) => /^(кнопк|надпис|текст|счетчик)/.test(x));
-    if (ui) {
-      const color = colorFor(null);
-      if (/^кнопк/.test(ui)) {
-        const m = find(BUTTONS, words(full.replace(/кнопк[а-я]*/, ' '))) || (quote && find(BUTTONS, words(quote)));
-        const title = quote || (m ? m.item.name[0].toUpperCase() + m.item.name.slice(1) : 'Кнопка');
-        ops.push({ op: 'add_ui', kind: 'button', text: title, code: m ? m.item.code : '', ...(color ? { color } : {}) });
-        return m ? `Добавил кнопку «${title}», она уже работает.` : 'Добавил кнопку. Что она делает, выбери из «список кнопок» или напиши в UI → Python.';
-      }
-      const kind = /^счетчик/.test(ui) ? 'score' : 'text';
-      ops.push({ op: 'add_ui', kind, ...(quote ? { text: quote } : {}), ...(color ? { color } : {}) });
-      return kind === 'score' ? 'Добавил счётчик очков.' : 'Добавил надпись.';
-    }
-
 
     // небо и земля
     const named = world && world.len > 1; // «радужное небо», «лесная земля» — это названия миров
@@ -248,13 +361,16 @@ const Helper = (() => {
       const name = (own || (named && (!ch || stem(norm(named)) !== stem(ch.name)) ? named : null) || h?.name || 'Житель').slice(0, 16);
       const made = addNpc(data, view, ops, n, () => ({ name, say, code: act.code, ...(h ? { ...h.skin, scale: h.scale, parts: h.parts, walk: !act.code } : { walk: false, ...(color ? { torso: color, arms: color } : {}), scale: sizeOf(t) }) }));
       if (!made) return 'Больше 20 персонажей нельзя.';
-      return `Добавил: ${name}${made > 1 ? ' × ' + made : ''}${act.names.length ? ' (' + act.names.join(', ') + ')' : ''}.`;
+      const missed = !act.code && !say && /(^| )(котор[а-я]+|чтобы он[а-я]*|пусть) /.test(t) ? ' Но что он должен делать, я не понял: напиши, например, «ходит за мной» или выбери из «список поведения».' : '';
+      return `Добавил: ${name}${made > 1 ? ' × ' + made : ''}${act.names.length ? ' (' + act.names.join(', ') + ')' : ''}.${missed}`;
     }
 
     if (thing && thing.at === first) {
       const n = Math.max(1, Math.min(10, countOf(w, 1)));
-      const made = build(U, thing.item, n, sizeOf(without(thing)), colorFor(thing), data, view, ops);
-      return made ? `Построил: ${thing.item.name}${made > 1 ? ' × ' + made : ''}.` : 'В игре уже слишком много блоков (не больше 500).';
+      const outside = w.filter((_, i) => i < thing.at || i >= thing.at + thing.len);
+      const material = L.MATERIALS.find((m) => outside.some((x) => m.re.test(x)));
+      const made = build(U, thing.item, n, sizeOf(without(thing)), material && /^золот/.test(material.name) ? null : colorFor(thing), material, data, view, ops);
+      return made ? `Построил: ${thing.item.name}${material ? ' (' + material.name + ')' : ''}${made > 1 ? ' × ' + made : ''}.` : 'В игре уже слишком много блоков (не больше 500).';
     }
 
     const word = w[block0];
@@ -271,7 +387,7 @@ const Helper = (() => {
   }
 
   /* ---------- длинная просьба: режем на части ---------- */
-  const VERB = new RegExp(`^(?:а )?(?:еще )?(?:${MAKE}|${DEL}|${PAINT}|стань|стать|сделай|пусть|чтобы|правило|режим|список|покажи|играть|преврати|одень)(?![а-я])`);
+  const VERB = new RegExp(`^(?:а )?(?:еще )?(?:${MAKE}|${DEL}|${PAINT}|передвинь|перемести|переименуй|увеличь|уменьши|фон|меню|пульт|стань|стать|сделай|пусть|чтобы|правило|режим|список|покажи|играть|преврати|одень)(?![а-я])`);
   const SKIP = /^(а|еще|также|рядом|там|тут|возле|около|с|со|\d+|.*(ый|ий|ая|ое|ые|ой|ую|ых|им|ым))$/;
   function starts(seg) {
     if (VERB.test(seg)) return true;
@@ -279,7 +395,7 @@ const Helper = (() => {
     for (;;) {
       const rest = w.slice(i);
       if (!rest.length) return false;
-      if (/^(кнопк|надпис|счетчик|небо|земл|мир$)/.test(rest[0]) || NPCWORD.test(rest[0]) || BLOCKS.some(([re]) => re.test(rest[0]))) return true;
+      if (/^(кнопк|надпис|счетчик|небо|земл|мир$|меню|пульт)/.test(rest[0]) || find(WIDGETS, rest)?.at === 0 || NPCWORD.test(rest[0]) || BLOCKS.some(([re]) => re.test(rest[0]))) return true;
       if ([THINGS, CHARS, WORLDS, RULES].some((l) => find(l, rest)?.at === 0)) return true;
       if (!(SKIP.test(rest[0]) || Object.hasOwn(NUM, rest[0]))) return false;
       i++;
@@ -310,12 +426,12 @@ const Helper = (() => {
     for (const p of split(text)) {
       let r = one(U, p, data, view, selected, ops);
       if (!r) {
-        if (/помо|умеешь|команд|привет|что (ты )?можешь/i.test(p)) r = HELP();
+        if (/помо|умеешь|команд|привет|что (ты )?можешь/i.test(p)) r = HELP(U);
         else { const s = near(words(p)); r = `Не понял: «${p.slice(0, 60)}».${s.length ? ' Может: ' + s.join(', ') + '?' : ' Напиши «помощь».'}`; }
       }
       replies.push(r);
     }
-    return { reply: replies.join('\n') || HELP(), ops };
+    return { reply: replies.join('\n') || HELP(U), ops };
   }
   return { run, total, split };
 })();

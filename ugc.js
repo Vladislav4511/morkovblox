@@ -104,6 +104,7 @@ const UGC = (() => {
       o.sx = n(q.sx, 0.2, 40, o.sx); o.sy = n(q.sy, 0.1, 40, o.sy); o.sz = n(q.sz, 0.2, 40, o.sz);
       o.c = col(q.color, o.c); if (o.c2) o.c2 = col(q.color2, o.c2);
       if (typeof q.group === 'string') o.g = q.group.slice(0, 30);
+      if (q.solid === false) o.solid = false;
       o.code = str(q.code, 6000, o.code); o.touch = acts(q.touch) || o.touch; o.press = acts(q.press) || o.press;
     };
     const npc = (o, q) => {
