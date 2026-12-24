@@ -394,7 +394,7 @@ class Npc(_Api):
 
 class Block(_Api):
     _what = 'блок'
-    _Wr = ('x', 'y', 'z', 'color', 'visible', 'width', 'height', 'length', 'solid', 'name')
+    _Wr = ('x', 'y', 'z', 'color', 'visible', 'width', 'height', 'length', 'solid', 'name', 'material', 'transparency', 'anchored')
     _MAP = {'color': 'c', 'visible': 'vis', 'width': 'sx', 'height': 'sy', 'length': 'sz'}
 
     def __init__(self, i):
@@ -412,8 +412,13 @@ class Block(_Api):
         if k == 'color':
             if not (isinstance(v, str) and len(v) == 7 and v[0] == '#'):
                 raise GameError('Цвет должен быть вида "#ff0000"')
-        elif k in ('visible', 'solid'):
+        elif k in ('visible', 'solid', 'anchored'):
             v = bool(v)
+        elif k == 'material':
+            if v not in _MATS:
+                raise GameError('Материалы: ' + ', '.join(_MATS))
+        elif k == 'transparency':
+            v = max(0.0, min(1.0, _num(v)))
         elif k == 'name':
             v = str(v)[:24]
         else:
@@ -472,6 +477,7 @@ class Slot(_Api):
         return self._get().say(t)
 
 
+_MATS = ('plastic', 'neon', 'wood', 'brick', 'grass', 'metal', 'glass', 'stone')
 player = Player()
 _blocks = []
 _npcs = []
@@ -554,7 +560,7 @@ def create_block(kind, x, y, z, color=None):
     out(t='cmd', c='block_new', a=[kind, x, y, z, color])
     # размеры и свойства берём как у обычного блока этого вида
     sx, sy, sz, c, solid = _SIZES[kind]
-    W['blocks'].append(dict(x=x, y=y, z=z, sx=sx, sy=sy, sz=sz, c=color or c, vis=True, solid=solid, name='', g=''))
+    W['blocks'].append(dict(x=x, y=y, z=z, sx=sx, sy=sy, sz=sz, c=color or c, vis=True, solid=solid, name='', g='', material='plastic', transparency=0, anchored=True))
     _blocks.append(Block(len(_blocks)))
     return _blocks[-1]
 
@@ -564,6 +570,12 @@ _SIZES = {}
 
 def set_sky(color):
     out(t='cmd', c='sky', a=[_color(color)])
+
+
+def set_light(kind):
+    if kind not in ('day', 'evening', 'night'):
+        raise GameError('Свет бывает: day, evening, night')
+    out(t='cmd', c='light', a=[kind])
 
 
 def get_npc(k):
@@ -608,7 +620,7 @@ def _env(kind, idx):
         _BUILTINS = _builtins()
     env = {'__builtins__': _BUILTINS, '__name__': 'game', '_gw_aw': _aw, '_gw_yield': _yield, 'player': player, 'players': players,
            'wait': wait, 'say': say, 'play': play, 'add_score': add_score, 'set_score': set_score, 'win': win, 'kill': kill, 'ui': ui,
-           'get_block': get_block, 'get_npc': get_npc, 'get_blocks': get_blocks, 'create_block': create_block, 'set_sky': set_sky, 'time': game_time, 'math': math, 'random': random, 'print': _print, 'self': None}
+           'get_block': get_block, 'get_npc': get_npc, 'get_blocks': get_blocks, 'create_block': create_block, 'set_sky': set_sky, 'set_light': set_light, 'time': game_time, 'math': math, 'random': random, 'print': _print, 'self': None}
     for i in range(20):
         env['player%d' % (i + 1)] = Slot(i)
     if kind == 'block':
@@ -687,7 +699,7 @@ def _load(m):
     me = m['me']
     W['me'] = dict(id=me['id'], x=me['x'], y=me['y'], z=me['z'], score=0, speed=me.get('speed', 6.0), name=me.get('name', ''), health=100.0, jump_power=8.5, gravity=24.0)
     W['npcs'] = [dict(x=n['x'], y=n['y'], z=n['z'], name=n['name']) for n in m['npcs']]
-    W['blocks'] = [dict(x=b[0], y=b[1], z=b[2], sx=b[3], sy=b[4], sz=b[5], c=b[6], vis=b[7], solid=b[8], name=b[9], g=b[10]) for b in m['blocks']]
+    W['blocks'] = [dict(x=b[0], y=b[1], z=b[2], sx=b[3], sy=b[4], sz=b[5], c=b[6], vis=b[7], solid=b[8], name=b[9], g=b[10], material=b[11], transparency=b[12], anchored=b[13]) for b in m['blocks']]
     W['time'] = 0.0
     _blocks = [Block(i) for i in range(len(W['blocks']))]
     _npcs = [Npc(i) for i in range(len(W['npcs']))]

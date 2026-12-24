@@ -18,6 +18,10 @@ const UGC = (() => {
     lava:   { name: 'Лава',   icon: '🔥', sx: 4, sy: 0.4, sz: 4, c: '#ff5a1f', solid: true, touch: [{ t: 'kill' }] },
     bounce: { name: 'Батут',  icon: '🟢', sx: 2, sy: 0.5, sz: 2, c: '#2fd36b', solid: true, touch: [{ t: 'launch', v: 18 }, { t: 'sound', name: 'jump' }] },
     coin:   { name: 'Монета', icon: '🪙', sx: 0.8, sy: 0.8, sz: 0.8, c: '#ffd23f', solid: false, touch: [{ t: 'score', n: 1 }, { t: 'sound', name: 'coin' }, { t: 'hide' }] },
+    ball:   { name: 'Шар',    icon: '⚪', sx: 2, sy: 2, sz: 2, c: '#3a7bd5', solid: true, sh: 'ball' },
+    cyl:    { name: 'Цилиндр', icon: '🛢', sx: 2, sy: 2, sz: 2, c: '#9aa3ad', solid: true, sh: 'cyl' },
+    ramp:   { name: 'Горка',  icon: '📐', sx: 2, sy: 2, sz: 4, c: '#d9c38a', solid: true, sh: 'ramp' },
+    check:  { name: 'Чекпоинт', icon: '⛳', sx: 2, sy: 0.3, sz: 2, c: '#ffffff', solid: true },
     spawn:  { name: 'Старт',  icon: '🚩', sx: 2, sy: 0.2, sz: 2, c: '#3a7bd5', solid: false },
     goal:   { name: 'Финиш',  icon: '🏁', sx: 2, sy: 3, sz: 2, c: '#a259ff', solid: false, touch: [{ t: 'win', text: 'Ты прошёл игру!' }] }
   };
@@ -35,9 +39,14 @@ const UGC = (() => {
     wait:     { name: '⏱ Подождать',         f: [['s', 'Секунд', 'num', 30]], def: { s: 1 } },
     ui:       { name: '📝 Сменить текст UI', f: [['id', 'Номер UI', 'num', 30], ['text', 'Новый текст', 'text', 40]], def: { id: 1, text: 'Новый текст' } }
   };
+  const MATS = { plastic: 'Пластик', neon: 'Неон', wood: 'Доски', brick: 'Кирпич', grass: 'Трава', metal: 'Металл', glass: 'Стекло', stone: 'Камень' };
+  const MATN = Object.keys(MATS);
+  const LIGHTS = { day: { name: '☀️ День', tint: [1, 1, 1], sky: '#86bfe9' }, evening: { name: '🌇 Вечер', tint: [1, 0.78, 0.66], sky: '#ffb86b' }, night: { name: '🌙 Ночь', tint: [0.36, 0.4, 0.6], sky: '#101a3a' } };
+  // прозрачность блока от 0 до 1 (у стекла по умолчанию половина)
+  const clearOf = (b) => b.a ?? (b.mat === 'glass' ? 0.5 : 0);
   const UIK = { text: { name: 'Надпись', icon: '🔤' }, button: { name: 'Кнопка', icon: '🔘' }, score: { name: 'Счётчик очков', icon: '🔢' } };
 
-  const blank = () => ({ v: 1, sky: '#86bfe9', base: { c: '#8a8d93', size: 60 }, blocks: [], npcs: [], ui: [], scripts: [], hero: null });
+  const blank = () => ({ v: 1, sky: '#86bfe9', light: 'day', base: { c: '#8a8d93', size: 60 }, blocks: [], npcs: [], ui: [], scripts: [], hero: null });
   const newBlock = (type, x, y, z) => {
     const d = TYPES[type];
     const b = { t: type, x, y, z, sx: d.sx, sy: d.sy, sz: d.sz, c: d.c, solid: d.solid, touch: structuredClone(d.touch || []), press: [], code: '' };
@@ -46,7 +55,7 @@ const UGC = (() => {
   };
   const newNpc = (x, z) => ({ x, z, name: 'Житель', say: '', skin: { head: '#9aa0a8', torso: '#ffffff', arms: '#ffffff', legs: '#ffffff' }, scale: 1, parts: [], walk: false, press: [], code: '' });
   // имена, которые видит Python-скрипт (кроме встроенных)
-  const PYENV = ['player', 'players', ...Array.from({ length: 20 }, (_, i) => 'player' + (i + 1)), 'self', 'wait', 'say', 'play', 'add_score', 'set_score', 'win', 'kill', 'ui', 'get_block', 'get_npc', 'time', 'get_blocks', 'create_block', 'set_sky'];
+  const PYENV = ['player', 'players', ...Array.from({ length: 20 }, (_, i) => 'player' + (i + 1)), 'self', 'wait', 'say', 'play', 'add_score', 'set_score', 'win', 'kill', 'ui', 'get_block', 'get_npc', 'time', 'get_blocks', 'create_block', 'set_sky', 'set_light'];
 
   // твёрдые тела для физики (тот же вид, что и в «Тюряге»)
   function solidsOf(data) {
@@ -54,7 +63,13 @@ const UGC = (() => {
     const out = [{ pos: [0, -0.5, 0], size: [L, 1, L], color: data.base?.c || '#8a8d93' }];
     data.blocks.forEach((b, i) => {
       if (b.solid === false || !TYPES[b.t]) return;
-      if (b.t === 'tree') out.push({ pos: [b.x, b.y + b.sy * 0.35, b.z], size: [Math.min(0.6, b.sx), b.sy * 0.7, Math.min(0.6, b.sz)], color: '#6b4a2b', i });
+      if (b.t === 'ramp') { // горка для физики: лесенка из низких ступенек
+        const dir = b.r || 0, along = dir % 2 ? b.sx : b.sz, n = Math.max(2, Math.min(32, Math.ceil(b.sy / 0.13)));
+        for (let k = 0; k < n; k++) {
+          const off = (-along / 2 + along * (k + 0.5) / n) * (dir < 2 ? 1 : -1), hh = b.sy * (k + 1) / n;
+          out.push({ pos: [b.x + (dir % 2 ? off : 0), b.y + hh / 2, b.z + (dir % 2 ? 0 : off)], size: dir % 2 ? [along / n, hh, b.sz] : [b.sx, hh, along / n], color: b.c, i });
+        }
+      } else if (b.t === 'tree') out.push({ pos: [b.x, b.y + b.sy * 0.35, b.z], size: [Math.min(0.6, b.sx), b.sy * 0.7, Math.min(0.6, b.sz)], color: '#6b4a2b', i });
       else if (TYPES[b.t].solid) out.push({ pos: [b.x, b.y + b.sy / 2, b.z], size: [b.sx, b.sy, b.sz], color: b.c, i });
     });
     return out;
@@ -70,7 +85,8 @@ const UGC = (() => {
     out.push({ pos: [0, -0.5, 0], size: [L, 1, L], color: data.base?.c || '#8a8d93' });
     data.blocks.forEach((b, i) => {
       if (hidden?.has(i) || !TYPES[b.t]) return;
-      const cy = b.y + b.sy / 2;
+      const cy = b.y + b.sy / 2, from = out.length, clear = clearOf(b);
+      if (clear >= 0.98) return;
       if (b.t === 'flower') {
         const h = b.sy, r = Math.max(0.12, b.sx * 0.22);
         out.push({ pos: [b.x, b.y + h * 0.4, b.z], size: [0.08, h * 0.8, 0.08], color: '#3a8f3f' });
@@ -87,7 +103,15 @@ const UGC = (() => {
         out.push({ pos: [b.x + b.sx * 0.3, b.y + b.sy * 0.85, b.z], size: [b.sx * 0.6, b.sy * 0.28, 0.1], color: b.c });
       } else if (b.t === 'spawn') {
         if (time >= 0 && data.__editor) out.push({ pos: [b.x, cy, b.z], size: [b.sx, b.sy, b.sz], color: b.c });
-      } else out.push({ pos: [b.x, cy, b.z], size: [b.sx, b.sy, b.sz], color: b.c });
+      } else if (b.t === 'ramp') {
+        const dir = b.r || 0;
+        out.push({ pos: [b.x, cy, b.z], size: dir % 2 ? [b.sz, b.sy, b.sx] : [b.sx, b.sy, b.sz], color: b.c, sh: 'ramp', yaw: dir * Math.PI / 2 });
+      } else {
+        out.push({ pos: [b.x, cy, b.z], size: [b.sx, b.sy, b.sz], color: b.c, sh: TYPES[b.t].sh });
+        if (b.t === 'check') out.push({ pos: [b.x, b.y + b.sy + 0.6, b.z], size: [0.1, 1.2, 0.1], color: '#dddddd' }, { pos: [b.x + 0.3, b.y + b.sy + 1, b.z], size: [0.5, 0.35, 0.06], color: b.c });
+      }
+      const mat = Math.max(0, MATN.indexOf(b.mat));
+      for (let k = from; k < out.length; k++) { if (mat) out[k].mat = mat; if (clear) out[k].alpha = 1 - clear; }
     });
     return out;
   }
@@ -158,5 +182,5 @@ const UGC = (() => {
     }
     return done;
   }
-  return { applyOps, PYENV, EMOJIS, SOUNDS, POS, TYPES, ACTS, UIK, blank, newBlock, newNpc, solidsOf, spawnOf, boxesOf };
+  return { MATS, LIGHTS, clearOf, applyOps, PYENV, EMOJIS, SOUNDS, POS, TYPES, ACTS, UIK, blank, newBlock, newNpc, solidsOf, spawnOf, boxesOf };
 })();

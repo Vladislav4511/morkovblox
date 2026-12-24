@@ -202,10 +202,14 @@ const Studio = (() => {
     const eye = eyeOf(), aspect = canvas.clientWidth / canvas.clientHeight;
     const project = r.begin(eye, [cam.tx, cam.ty, cam.tz], ZOOM, 0.5);
     if (!project) return;
-    for (const b of U.boxesOf({ ...data, __editor: true }, null, time)) r.box(b);
+    r.tint = U.LIGHTS[data.light]?.tint;
+    canvas.style.background = data.sky;
+    const parts = U.boxesOf({ ...data, __editor: true }, null, time), clear = parts.filter((p) => p.alpha != null);
+    for (const b of parts) if (b.alpha == null) r.box(b);
     const L = data.base.size / 2;
     for (let g = -L; g <= L; g += 5) { r.box({ pos: [g, 0.02, 0], size: [0.04, 0.02, L * 2], color: '#7b7e84' }); r.box({ pos: [0, 0.02, g], size: [L * 2, 0.02, 0.04], color: '#7b7e84' }); }
     data.npcs.forEach((n, i) => { r.avatar(npcBoxes(n), n.x, 0, n.z, 0, SCALE * (n.scale || 1), null); if (tab === 'npc' && i === selNpc) r.box({ pos: [n.x, 2.4 * (n.scale || 1) + 0.3, n.z], size: [0.3, 0.3, 0.3], color: '#ffd23f' }); });
+    for (const b of clear) r.box(b);
     if (tab === 'blocks' && data.blocks[sel]) frameBox(data.blocks[sel], '#ffd23f');
     void aspect;
   }
@@ -238,7 +242,8 @@ const Studio = (() => {
   /* ---------- подсказки: чем и как пользоваться ---------- */
   const HELP = [
     ['👆 Как смотреть и двигать', ['Левый джойстик — ходить по месту, правый — крутить камеру.', 'Два пальца — приблизить или отдалить.', 'Тяни блок или персонажа пальцем, чтобы передвинуть.', '⇅ — свернуть или развернуть окно.']],
-    ['🧱 Блоки', ['Выбери блок, цветок, лаву, батут, монету и нажми на платформу.', '«👆 Выбрать» и нажми на блок: имя, цвет, размер, поворот, копия.', '«📏 Шаг» — насколько двигать блок за раз.', 'Одинаковая «Модель» у блоков — двигай, крути и копируй их вместе.', 'Поставь «Старт», где появляется игрок, и «Финиш», где победа.']],
+    ['🧱 Блоки', ['Выбери блок, цветок, лаву, батут, монету и нажми на платформу.', '«👆 Выбрать» и нажми на блок: имя, цвет, размер, поворот, копия.', '«📏 Шаг» — насколько двигать блок за раз.', 'Одинаковая «Модель» у блоков — двигай, крути и копируй их вместе.', 'Поставь «Старт», где появляется игрок, и «Финиш», где победа. «⛳ Чекпоинт» запоминает место.', 'Материал и прозрачность меняют вид. Без «⚓ Закреплён» блок упадёт.']],
+    ['🧰 Готовые', ['Дом, лестница, мост, забор, фонарь, аквариум и паркур — ставятся одним нажатием.']],
     ['🗂 Объекты', ['Список всего в игре. Нажми на строку, чтобы выбрать и увидеть объект.', '↩ и ↪ наверху — отменить и повторить.']],
     ['🔤 UI', ['Надпись, кнопка и счётчик очков появятся на экране игрока.', 'Их можно тянуть пальцем прямо по экрану редактора.', 'Кнопке можно написать код Python.']],
     ['🧍 Персонажи', ['«➕ Персонаж», потом имя, что говорит, цвета и размер.', '«Свои детали» — шапка, рога, хвост.', 'Чтобы ходил за игроком: «🐍 Python» и напиши self.follow(player, 4)']],
@@ -270,7 +275,7 @@ const Studio = (() => {
   }
 
   /* ---------- панель снизу ---------- */
-  const TABS = [['blocks', '🧱 Блоки'], ['list', '🗂 Объекты'], ['ui', '🔤 UI'], ['npc', '🧍 Персонажи'], ['scripts', '📜 Скрипты'], ['game', '⚙️ Игра']];
+  const TABS = [['blocks', '🧱 Блоки'], ['kit', '🧰 Готовые'], ['list', '🗂 Объекты'], ['ui', '🔤 UI'], ['npc', '🧍 Персонажи'], ['scripts', '📜 Скрипты'], ['game', '⚙️ Игра']];
   function stepper(label, obj, key, step, lo, hi, after) {
     return h('div', { class: 'st-step' }, h('span', {}, label),
       h('button', { type: 'button', onclick: () => { obj[key] = fix(Math.max(lo, +obj[key] - step)); touch(); (after || panel)(); } }, '−'),
@@ -291,12 +296,12 @@ const Studio = (() => {
   }
   const codeBtn = (label, obj, who) => h('button', { type: 'button', onclick: () => codeDialog(label, obj, who) }, `🐍 Python${obj.code?.trim() ? ` (${obj.code.split('\n').length} стр.)` : ''}`);
   const REF = {
-    block: 'Настоящий Python. def on_touch(): — игрок коснулся; def on_press(): — нажал. self: name x y z color visible solid width height length; hide() show() destroy() move_to(x,y,z,скорость) distance_to(o) touching(o)',
+    block: 'Настоящий Python. def on_touch(): — игрок коснулся; def on_press(): — нажал. self: name x y z color material transparency anchored visible solid width height length; hide() show() destroy() move_to(x,y,z,скорость) distance_to(o) touching(o)',
     npc: 'self: x y z name; follow(цель,скорость) flee(цель,скорость) wander(радиус) move_to(x,z,скорость) stop() look_at(цель) jump() say(текст) distance_to(o) touching(o). Функции on_touch() и on_press() вызывает игра',
     ui: 'Код кнопки выполняется при каждом нажатии',
     script: 'Код выполняется один раз, когда игра началась'
   };
-  const COMMON = 'Везде: player — только тот, про кого скрипт (x y z name score speed health jump_power gravity; teleport(x,y,z) kill() launch(v) damage(n) heal(n) say(t) distance_to(o)). players — список ВСЕХ игроков, player1, player2, player3… — по порядку входа в игру (у них то же самое, кроме чтения score; speed и score можно задать). wait(сек), say(t), play("звук"), add_score(n), set_score(n), win(t), kill(), ui(номер,t), get_block(номер или "имя"), get_blocks("имя или модель"), create_block("cube",x,y,z,"#ff0000"), set_sky("#000000"), get_npc("имя"), time(), print(...), math, random';
+  const COMMON = 'Везде: player — только тот, про кого скрипт (x y z name score speed health jump_power gravity; teleport(x,y,z) kill() launch(v) damage(n) heal(n) say(t) distance_to(o)). players — список ВСЕХ игроков, player1, player2, player3… — по порядку входа в игру (у них то же самое, кроме чтения score; speed и score можно задать). wait(сек), say(t), play("звук"), add_score(n), set_score(n), win(t), kill(), ui(номер,t), get_block(номер или "имя"), get_blocks("имя или модель"), create_block("cube",x,y,z,"#ff0000"), set_sky("#000000"), set_light("night"), get_npc("имя"), time(), print(...), math, random';
   function codeDialog(label, obj, who) {
     let tmr = 0;
     const msg = h('p', { class: 'note st-msg' }, '');
@@ -327,7 +332,7 @@ const Studio = (() => {
   function moveModel(g, dx, dy, dz) { for (const b of members(g)) { b.x = lim100(b.x + dx); b.y = fix(Math.max(-5, Math.min(100, b.y + dy))); b.z = lim100(b.z + dz); } touch(); panel(); }
   function rotate(list) { // поворот на 90° вокруг общей середины
     const mid = (k) => (Math.min(...list.map((b) => b[k])) + Math.max(...list.map((b) => b[k]))) / 2, cx = mid('x'), cz = mid('z');
-    for (const b of list) { const dx = b.x - cx, dz = b.z - cz; b.x = lim100(cx + dz); b.z = lim100(cz - dx); [b.sx, b.sz] = [b.sz, b.sx]; }
+    for (const b of list) { const dx = b.x - cx, dz = b.z - cz; b.x = lim100(cx + dz); b.z = lim100(cz - dx); [b.sx, b.sz] = [b.sz, b.sx]; if (b.t === 'ramp') b.r = ((b.r || 0) + 1) % 4; }
     touch(); panel();
   }
   function modelBox(g) {
@@ -344,6 +349,32 @@ const Studio = (() => {
         } }, '📋 Копия модели'),
         h('button', { type: 'button', onclick: () => { const v = (prompt('Новое название модели', g) || '').trim().slice(0, 30); if (v) { members(g).forEach((b) => { b.g = v; }); touch(); panel(); } } }, '✏️ Переименовать'),
         h('button', { type: 'button', class: 'danger', onclick: () => { if (confirm(`Удалить всю модель «${g}»?`)) { data.blocks = data.blocks.filter((b) => b.g !== g); sel = -1; touch(); panel(); } } }, '🗑 Модель')));
+  }
+  /* ---------- готовые модели (как Toolbox): [вид, x, y, z, ширина, высота, длина, цвет, материал, прозрачность] ---------- */
+  const KIT = {
+    '🏠 Дом': () => [['wall', -2.75, 0, 3, 2.5, 3, 0.5, '#b7694a', 'brick'], ['wall', 2.75, 0, 3, 2.5, 3, 0.5, '#b7694a', 'brick'], ['wall', 0, 0, -3, 8, 3, 0.5, '#b7694a', 'brick'], ['wall', -4, 0, 0, 0.5, 3, 5.5, '#b7694a', 'brick'], ['wall', 4, 0, 0, 0.5, 3, 5.5, '#b7694a', 'brick'],
+      ['plate', 0, 3, 0, 9, 0.4, 7.5, '#6b4a2b', 'wood'], ['cube', 0, 3.4, 0, 6, 0.8, 5, '#e8505b'], ['cube', 0, 4.2, 0, 3, 0.8, 3, '#e8505b'], ['wall', 0, 2.4, 3, 3, 0.6, 0.5, '#b7694a', 'brick']],
+    '🪜 Лестница': () => Array.from({ length: 10 }, (_, i) => ['cube', 0, 0, -i * 0.9, 3, (i + 1) * 0.3, 0.9, '#9aa3ad', 'stone']),
+    '🌉 Мост': () => [['ramp', 0, 0, 7, 3, 2, 4, '#6b4a2b', 'wood', 0, 2], ['plate', 0, 1.6, 0, 3, 0.4, 10, '#d9a05b', 'wood'], ['ramp', 0, 0, -7, 3, 2, 4, '#6b4a2b', 'wood', 0, 0],
+      ...[-4, 0, 4].flatMap((z) => [['cyl', -1.3, 2, z, 0.3, 1.2, 0.3, '#6b4a2b', 'wood'], ['cyl', 1.3, 2, z, 0.3, 1.2, 0.3, '#6b4a2b', 'wood']])],
+    '🚧 Забор': () => [...Array.from({ length: 7 }, (_, i) => ['cube', i * 1.5 - 4.5, 0, 0, 0.3, 1.6, 0.3, '#d9a05b', 'wood']), ['cube', 0, 0.5, 0, 9.3, 0.2, 0.15, '#d9a05b', 'wood'], ['cube', 0, 1.2, 0, 9.3, 0.2, 0.15, '#d9a05b', 'wood']],
+    '💡 Фонарь': () => [['cyl', 0, 0, 0, 0.3, 3, 0.3, '#4a4f58', 'metal'], ['ball', 0, 3, 0, 1, 1, 1, '#ffe38a', 'neon']],
+    '🪟 Аквариум': () => [['plate', 0, 0, 0, 4, 0.3, 3, '#9aa3ad', 'stone'], ['cube', 0, 0.3, 0, 3.6, 2, 2.6, '#8fd3ff', 'glass', 0.6], ['ball', 0.5, 0.9, 0.2, 0.7, 0.4, 0.4, '#ff8a2b']],
+    '🏃 Паркур': () => [['cube', 0, 0, 0, 2, 0.6, 2, '#e8505b'], ['cube', 0, 0.8, -4, 2, 0.6, 2, '#ffd23f'], ['cube', 2, 1.6, -7.5, 1.6, 0.6, 1.6, '#2fd36b'], ['lava', 0, 0, -8, 7, 0.3, 10, '#ff5a1f', 'neon'], ['cube', 0, 2.2, -11, 1.4, 0.6, 1.4, '#3a7bd5'], ['check', 0, 2.4, -14.5, 2.5, 0.3, 2.5, '#ffffff']]
+  };
+  function addKit(name) {
+    const list = KIT[name]();
+    if (data.blocks.length + list.length > 500) return opts.notify('Больше 500 блоков нельзя');
+    const word = name.split(' ')[1];
+    let n = 1; while (members(`${word} ${n}`).length) n++;
+    const cx = round(cam.tx, 1), cz = round(cam.tz, 1);
+    for (const [t, x, y, z, sx, sy, sz, c, mat, a, rot] of list) {
+      const b = Object.assign(U.newBlock(t, lim100(cx + x), y, lim100(cz + z)), { sx, sy, sz, c, g: `${word} ${n}` });
+      if (mat) b.mat = mat; if (a) b.a = a; if (rot) b.r = rot;
+      data.blocks.push(b);
+    }
+    sel = data.blocks.length - 1; tool = 'select'; tab = 'blocks'; touch(); panel();
+    opts.notify(`Добавлено: ${word} ${n}. Двигать целиком — внизу в «Модель»`);
   }
   const blockTitle = (b, i) => `${U.TYPES[b.t].icon} ${b.name || U.TYPES[b.t].name + ' №' + (i + 1)}${b.g ? ' · 📦 ' + b.g : ''}`;
   let query = '';
@@ -377,7 +408,8 @@ const Studio = (() => {
     $('#stName').textContent = game?.name || 'Моя игра';
     const tabs = $('#stTabs'); tabs.replaceChildren(h('button', { type: 'button', onclick: () => { $('#stPanel').classList.toggle('min'); } }, '⇅'), ...TABS.map(([k, n]) => h('button', { type: 'button', class: tab === k ? 'on' : '', onclick: () => { tab = k; $('#stPanel').classList.remove('min'); panel(); } }, n)));
     const body = $('#stBody'); body.replaceChildren();
-    if (tab === 'list') explorer(body);
+    if (tab === 'kit') body.append(h('p', { class: 'note' }, 'Нажми, и модель появится в середине экрана. Её можно менять по блокам.'), h('div', { class: 'st-row' }, Object.keys(KIT).map((k) => h('button', { type: 'button', onclick: () => addKit(k) }, k))));
+    else if (tab === 'list') explorer(body);
     else if (tab === 'blocks') {
       body.append(
         h('div', { class: 'st-row' },
@@ -394,6 +426,10 @@ const Studio = (() => {
           textRow('Модель (одно название = одна группа)', b, 'g', 30),
           colorRow(b.t === 'flower' ? '🌸 Лепестки' : 'Цвет', b, 'c'),
           b.t === 'flower' ? colorRow('🟡 Серединка', b, 'c2') : null,
+          h('b', {}, '🎨 Материал'),
+          h('div', { class: 'st-row' }, Object.entries(U.MATS).map(([k, n]) => h('button', { type: 'button', class: (b.mat || 'plastic') === k ? 'on' : '', onclick: () => { if (k === 'plastic') delete b.mat; else b.mat = k; touch(); panel(); } }, n))),
+          h('div', { class: 'st-row' }, h('span', {}, '👻 Прозрачность:'), [0, 0.25, 0.5, 0.75, 1].map((v) => h('button', { type: 'button', class: U.clearOf(b) === v ? 'on' : '', onclick: () => { b.a = v; touch(); panel(); } }, `${v * 100}%`))),
+          h('label', { class: 'st-check' }, h('input', { type: 'checkbox', checked: !b.free, onchange: (e) => { if (e.target.checked) delete b.free; else b.free = true; touch(); } }), '⚓ Закреплён (без галочки упадёт в игре)'),
           stepper('Ширина', b, 'sx', 0.5, 0.2, 40), stepper('Высота', b, 'sy', 0.5, 0.1, 40), stepper('Длина', b, 'sz', 0.5, 0.2, 40),
           stepper('x', b, 'x', snap, -100, 100), stepper('Высота над полом', b, 'y', snap, -5, 100), stepper('z', b, 'z', snap, -100, 100),
           d.solid !== false ? h('label', { class: 'st-check' }, h('input', { type: 'checkbox', checked: b.solid !== false, onchange: (e) => { b.solid = e.target.checked; touch(); } }), 'Твёрдый (сквозь него не пройти)') : null,
@@ -447,6 +483,7 @@ const Studio = (() => {
       else body.append(h('p', { class: 'note' }, 'Главный Python-скрипт игры. У блоков, персонажей и кнопок есть свой Python.'));
     } else {
       body.append(h('div', { class: 'st-insp' }, textRow('Название игры', game, 'name', 24),
+        h('div', { class: 'st-row' }, h('span', {}, 'Освещение:'), Object.entries(U.LIGHTS).map(([k, l]) => h('button', { type: 'button', class: (data.light || 'day') === k ? 'on' : '', onclick: () => { data.light = k; data.sky = l.sky; touch(); panel(); } }, l.name))),
         colorRow('Цвет неба', data, 'sky', ['#86bfe9', '#ffb86b', '#1d2b53', '#bfe6ff', '#c9a7f5', '#9ee37d']), colorRow('Цвет платформы', data.base, 'c', ['#8a8d93', '#5f9a4a', '#d9c38a', '#ffffff', '#4a4f58', '#3a7bd5']),
         h('label', { class: 'st-text' }, 'Размер платформы', h('select', { onchange: (e) => { data.base.size = +e.target.value; touch(); } }, [30, 60, 90, 120].map((n) => h('option', { value: n, selected: data.base.size === n }, `${n} × ${n}`)))),
         h('b', {}, '🔊 50 звуков (нажми — послушай)'),

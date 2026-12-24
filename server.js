@@ -339,6 +339,7 @@ function cleanGameData(d) {
   const code = (v) => { const t = String(v ?? '').replace(/\r/g, '').slice(0, 6000); for (const ln of t.split('\n')) if (badText(ln)) bad = true; return t; };
   const out = UGC.blank();
   out.sky = col(d.sky, out.sky);
+  out.light = Object.hasOwn(UGC.LIGHTS, d.light) ? d.light : 'day';
   if (d.hero && typeof d.hero === 'object') {
     const h = d.hero;
     out.hero = { name: str(h.name, 16), view: h.view === 'first' ? 'first' : 'third', scale: num(h.scale, 0.4, 3, 1),
@@ -348,7 +349,7 @@ function cleanGameData(d) {
   out.base = { c: col(d.base?.c, out.base.c), size: Math.round(num(d.base?.size, 20, 120, 60)) };
   out.blocks = (Array.isArray(d.blocks) ? d.blocks : []).slice(0, 500).filter((b) => UGC.TYPES[b?.t]).map((b) => {
     const t = UGC.TYPES[b.t], o = { t: b.t, x: num(b.x, -100, 100), y: num(b.y, -5, 100), z: num(b.z, -100, 100), sx: num(b.sx, 0.2, 40, t.sx), sy: num(b.sy, 0.1, 40, t.sy), sz: num(b.sz, 0.2, 40, t.sz),
-      ...(b.g ? { g: str(b.g, 30) } : {}), ...(b.name ? { name: str(b.name, 24) } : {}), ...(b.vis === false ? { vis: false } : {}), c: col(b.c, t.c), solid: b.solid !== false && t.solid !== false ? true : false, touch: acts(b.touch), press: acts(b.press), code: code(b.code) };
+      ...(b.g ? { g: str(b.g, 30) } : {}), ...(b.name ? { name: str(b.name, 24) } : {}), ...(b.vis === false ? { vis: false } : {}), ...(Object.hasOwn(UGC.MATS, b.mat) && b.mat !== 'plastic' ? { mat: b.mat } : {}), ...(b.a != null ? { a: num(b.a, 0, 1) } : {}), ...(b.free === true ? { free: true } : {}), ...(b.r ? { r: Math.round(num(b.r, 0, 3)) } : {}), c: col(b.c, t.c), solid: b.solid !== false && t.solid !== false ? true : false, touch: acts(b.touch), press: acts(b.press), code: code(b.code) };
     if (t.c2) o.c2 = col(b.c2, t.c2);
     return o;
   });

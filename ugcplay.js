@@ -11,7 +11,7 @@ const Play = (() => {
   let root, canvas, tags, uiBox, stick, knob, jumpBtn, actBtn, gear, sayEl, winEl, loader, loaderText, bar, menu, hpEl;
   let r = null, active = false, busy = false, frame = 0, last = 0, acc = 0, opts, data, solids = [], statics = [], staticAt = 0;
   let me, camYaw = 0, camPitch = 0.1, ws = null, sendTimer, retryTimer, loadTimer, myId = 0, joinedAt = Date.now(), timers = [], runId = 0;
-  let score = 0, hidden = new Set(), inside = new Set(), spawn = [0, 1, 0], jumpHeld = false, actKind = null, actTarget = null, sayTimer = 0, winTimer = 0, started = 0;
+  let checkAt = -1, score = 0, hidden = new Set(), inside = new Set(), spawn = [0, 1, 0], jumpHeld = false, actKind = null, actTarget = null, sayTimer = 0, winTimer = 0, started = 0;
   const others = new Map(), keys = new Set(), joy = { id: null, x: 0, y: 0 }, npcState = [], uiEls = [];
   const avatarCache = new Map();
   let real = false, realTimer = 0, uiReal = [], bdirty = new Set(), refreshPlayers = () => {}, mySpeed = SPEED, remoteApis = new Map(), playersList = [], slotApis = [], gtime = 0, waiters = [], npcApis = [], blockApis = [], blockH = [], npcH = [], uiCode = [], baseEnv = null, errShown = new Set(), worldDirty = false, blockMoves = [];
@@ -83,6 +83,23 @@ const Play = (() => {
   const setJump = (v) => { me.jumpV = clamp(v, 0, 40); };
   const setGrav = (v) => { me.grav = clamp(v, 2, 100); };
   function setSky(c) { data.sky = c; root.style.background = c; }
+  function setLight(k) { const l = U.LIGHTS[k]; if (!l) return false; data.light = k; r.tint = l.tint; setSky(l.sky); return true; }
+  // незакреплённые блоки падают, пока не лягут на что-нибудь
+  function fallBlocks(dt) {
+    let below = null;
+    data.blocks.forEach((b, i) => {
+      if (!b.free || hidden.has(i)) { b.vy = 0; return; }
+      below ||= U.solidsOf(data).filter((s) => s.i === undefined || !hidden.has(s.i));
+      let floor = -Infinity;
+      for (const s of below) if (s.i !== i && Math.abs(b.x - s.pos[0]) < (b.sx + s.size[0]) / 2 - 0.02 && Math.abs(b.z - s.pos[2]) < (b.sz + s.size[2]) / 2 - 0.02) { const top = s.pos[1] + s.size[1] / 2; if (top <= b.y + 0.05 && top > floor) floor = top; }
+      if (b.y - floor < 0.001) { b.vy = 0; return; }
+      b.vy = (b.vy || 0) + 24 * dt;
+      const oy = b.y; b.y = Math.max(floor, b.y - b.vy * dt); if (b.y === floor) b.vy = 0;
+      if (Math.abs(me.x - b.x) < b.sx / 2 && Math.abs(me.z - b.z) < b.sz / 2 && Math.abs(me.y - (oy + b.sy)) < 0.25) me.y += b.y - oy;
+      if (b.y < -30) { hidden.add(i); b.gone = true; }
+      worldDirty = true; bdirty.add(i);
+    });
+  }
   const MAX_BLOCKS = 600;
   function createBlock(type, x, y, z, color) {
     if (data.blocks.length >= MAX_BLOCKS || !Object.hasOwn(U.TYPES, type)) return -1;
@@ -157,6 +174,7 @@ const Play = (() => {
     f().catch((e) => { e.$rt = hd.$rt; pyErr(hd.label, e); });
   }
   function hexOk(v) { if (typeof v !== 'string' || !/^#[0-9a-f]{6}$/i.test(v)) throw PE('Цвет должен быть вида "#ff0000"'); return v.toLowerCase(); }
+  function matOk(v) { if (!Object.hasOwn(U.MATS, v)) throw PE('Материалы: ' + Object.keys(U.MATS).join(', ')); return v; }
   const blockIdx = (k) => (typeof k === 'string' ? data.blocks.findIndex((b) => b.name === k) : numA(k) - 1);
   function makeApis() {
     const B = Py.builtins({ print: (s) => showSay('🐍 ' + s) }), mk = B.mkApi;
@@ -208,6 +226,9 @@ const Play = (() => {
         x: { get: () => b.x, set: (v) => { b.x = numA(v); dirty(); } }, y: { get: () => b.y, set: (v) => { b.y = numA(v); dirty(); } }, z: { get: () => b.z, set: (v) => { b.z = numA(v); dirty(); } },
         color: { get: () => b.c, set: (v) => { b.c = hexOk(v); dirty(); } },
         name: { get: () => b.name || '', set: (v) => { b.name = Py.str(v).slice(0, 24); } },
+        material: { get: () => b.mat || 'plastic', set: (v) => { b.mat = matOk(v); dirty(); } },
+        transparency: { get: () => U.clearOf(b), set: (v) => { b.a = clamp(numA(v), 0, 1); dirty(); } },
+        anchored: { get: () => !b.free, set: (v) => { b.free = !v; dirty(); } },
         solid: { get: () => b.solid !== false, set: (v) => { b.solid = !!v; dirty(); } }, visible: { get: () => !hidden.has(i), set: (v) => { if (v) hidden.delete(i); else hidden.add(i); dirty(); } },
         width: { get: () => b.sx, set: (v) => { b.sx = Math.min(40, Math.max(0.2, numA(v))); dirty(); } }, height: { get: () => b.sy, set: (v) => { b.sy = Math.min(40, Math.max(0.1, numA(v))); dirty(); } }, length: { get: () => b.sz, set: (v) => { b.sz = Math.min(40, Math.max(0.2, numA(v))); dirty(); } }
       });
@@ -262,6 +283,7 @@ const Play = (() => {
       get_blocks: (name) => data.blocks.flatMap((b, i) => (b.name === name || b.g === name ? [blockApis[i]] : [])),
       create_block: (type, x, y, z, color) => { const i = createBlock(type, numA(x), numA(y), numA(z), color == null ? null : hexOk(color)); if (i < 0) throw PE('Нельзя создать такой блок (или блоков уже слишком много)'); blockApis[i] = makeBlock(data.blocks[i], i); return blockApis[i]; },
       set_sky: (c) => { setSky(hexOk(c)); return null; },
+      set_light: (k) => { if (!setLight(k)) throw PE('Свет бывает: day, evening, night'); return null; },
       get_npc: (k) => { const i = typeof k === 'number' ? k - 1 : data.npcs.findIndex((n) => n.name === k); const a = npcApis[i]; if (!a) throw PE(`Нет персонажа «${Py.str(k)}»`); return a; },
       time: () => gtime
     };
@@ -292,7 +314,7 @@ const Play = (() => {
     PyHost.send({ t: 'load', sounds: Object.keys(U.SOUNDS), sizes: Object.fromEntries(Object.entries(U.TYPES).map(([k, t]) => [k, [t.sx, t.sy, t.sz, t.c, t.solid]])), scripts,
       me: { id: myId, x: r2(me.x), y: r2(me.y), z: r2(me.z), name: opts.nick || 'Игрок', speed: mySpeed },
       npcs: data.npcs.map((n, i) => ({ x: r2(npcState[i].x), y: r2(npcState[i].y), z: r2(npcState[i].z), name: n.name })),
-      blocks: data.blocks.map((b, i) => [b.x, b.y, b.z, b.sx, b.sy, b.sz, b.c, !hidden.has(i), b.solid !== false, b.name || '', b.g || '']) });
+      blocks: data.blocks.map((b, i) => [b.x, b.y, b.z, b.sx, b.sy, b.sz, b.c, !hidden.has(i), b.solid !== false, b.name || '', b.g || '', b.mat || 'plastic', U.clearOf(b), !b.free]) });
     realTimer = setInterval(() => {
       if (id !== runId || !active) return;
       const bl = [...bdirty].map((i) => [i, r2(data.blocks[i].x), r2(data.blocks[i].y), r2(data.blocks[i].z)]); bdirty.clear();
@@ -366,6 +388,8 @@ const Play = (() => {
         const i = NUM(a[0]), b = data.blocks[i]; if (!b) break; const k = a[1], v = a[2];
         if (k === 'x' || k === 'y' || k === 'z') b[k] = NUM(v); else if (k === 'color') { if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) b.c = v.toLowerCase(); }
         else if (k === 'visible') { if (v) hidden.delete(i); else hidden.add(i); }
+        else if (k === 'material') { if (Object.hasOwn(U.MATS, v)) b.mat = v; }
+        else if (k === 'transparency') b.a = clamp(NUM(v), 0, 1); else if (k === 'anchored') b.free = !v;
         else if (k === 'solid') b.solid = !!v; else if (k === 'name') b.name = STR(v, 24);
         else if (k === 'width') b.sx = Math.min(40, Math.max(0.2, NUM(v))); else if (k === 'height') b.sy = Math.min(40, Math.max(0.1, NUM(v))); else if (k === 'length') b.sz = Math.min(40, Math.max(0.2, NUM(v)));
         worldDirty = true; break;
@@ -374,6 +398,7 @@ const Play = (() => {
       case 'jump_power': setJump(NUM(a[0])); break;
       case 'gravity': setGrav(NUM(a[0])); break;
       case 'sky': if (typeof a[0] === 'string' && /^#[0-9a-f]{6}$/i.test(a[0])) setSky(a[0]); break;
+      case 'light': setLight(STR(a[0], 10)); break;
       case 'block_new': createBlock(STR(a[0], 12), NUM(a[1]), NUM(a[2]), NUM(a[3]), typeof a[4] === 'string' && /^#[0-9a-f]{6}$/i.test(a[4]) ? a[4] : null); break;
       case 'block_destroy': { const i = NUM(a[0]); if (data.blocks[i]) { hidden.add(i); data.blocks[i].gone = true; worldDirty = true; } break; }
       case 'block_move': {
@@ -465,8 +490,9 @@ const Play = (() => {
   function interact(dt) {
     // касания блоков
     data.blocks.forEach((b, i) => {
-      if ((!b.touch?.length && !blockH[i]?.on_touch) || hidden.has(i)) return;
+      if ((!b.touch?.length && !blockH[i]?.on_touch && b.t !== 'check') || hidden.has(i)) return;
       const on = near(b, 0.45);
+      if (on && b.t === 'check' && checkAt !== i) { checkAt = i; spawn = [b.x, b.y + b.sy, b.z]; b.c = '#2fd36b'; worldDirty = true; showSay('⛳ Чекпоинт!'); Sound.play('ok'); }
       if (on && !inside.has(i)) { inside.add(i); runActs(b.touch, { block: i }); callH(blockH[i], 'on_touch'); } else if (!on) inside.delete(i);
     });
     // что можно нажать рядом
@@ -516,7 +542,8 @@ const Play = (() => {
     if (third) { const d = behind(eye, dir, 4 + 2 * sc0); eye = [eye[0] - dir[0] * d, eye[1] - dir[1] * d + 0.3, eye[2] - dir[2] * d]; }
     const project = r.begin(eye, [eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]], Math.min(1.25, Math.max(0.75, canvas.clientWidth / canvas.clientHeight * 1.6)), 0.1);
     if (!project) return;
-    for (const b of statics) if (Math.abs(b.pos[0] - me.x) < 90 && Math.abs(b.pos[2] - me.z) < 90) r.box(b);
+    const near90 = (b) => Math.abs(b.pos[0] - me.x) < 90 && Math.abs(b.pos[2] - me.z) < 90;
+    for (const b of statics) if (b.alpha == null && near90(b)) r.box(b);
     if (third) { animate(me.pose ||= createPose(), dt, { moving: me.moving, ground: me.ground, vy: me.vy || 0 }); r.avatar(npcBoxes(hero), me.x, me.y + me.pose.bob * sc0, me.z, me.yaw, SCALE * sc0, me.pose); }
     data.npcs.forEach((n, i) => {
       const s = npcState[i], sc = n.scale || 1; animate(s.pose, dt, { moving: s.moving, ground: s.ground, vy: s.vy || 0 });
@@ -535,13 +562,14 @@ const Play = (() => {
       const at = project([p.x, p.y + 2.35, p.z]);
       if (at && Math.hypot(p.x - me.x, p.z - me.z) < NAME_DISTANCE) { p.tag.hidden = false; p.tag.style.transform = `translate(${at[0]}px, ${at[1]}px) translate(-50%, -100%)`; } else p.tag.hidden = true;
     }
+    for (const b of statics) if (b.alpha != null && near90(b)) r.box(b);
   }
   function loop(stamp) {
     if (!active) return;
     const dt = Math.max(0, Math.min(0.1, (stamp - last) / 1000)); last = stamp; acc += dt;
     while (acc >= STEP) { step(STEP); acc -= STEP; }
     if (stamp - staticAt > 66) { staticAt = stamp; statics = U.boxesOf(data, hidden, stamp / 1000); }
-    refreshPlayers(); frameWaiters(dt); moveBlocks(dt);
+    refreshPlayers(); frameWaiters(dt); moveBlocks(dt); fallBlocks(dt);
     if (worldDirty) { worldDirty = false; rebuild(); }
     interact(dt); draw(dt);
     frame = requestAnimationFrame(loop);
@@ -602,14 +630,14 @@ const Play = (() => {
     busy = true; root.hidden = false; menu.hide(); joinedAt = Date.now();
     document.activeElement?.blur(); history.pushState({ ugc: true }, '');
     if (!document.fullscreenElement) root.requestFullscreen?.().catch(() => {});
-    root.style.background = data.sky;
+    root.style.background = data.sky; r.tint = U.LIGHTS[data.light]?.tint;
     showLoader('Загрузка…', options.local ? 1200 : 3000, () => {
       busy = false; active = true; score = 0; health = 100; showHp(); hidden = new Set(data.blocks.flatMap((b, i) => (b.vis === false ? [i] : []))); inside = new Set(); firedScore.clear(); runId++;
       spawn = U.spawnOf(data); me = { x: spawn[0], y: spawn[1] + 0.2, z: spawn[2], vy: 0, ground: true, moving: false, yaw: 0 };
       camYaw = 0; camPitch = 0.1; dropStick(); keys.clear(); jumpHeld = false; sayEl.hidden = winEl.hidden = actBtn.hidden = true;
       tags.replaceChildren(); npcState.length = 0;
       data.npcs.forEach((n) => { const tag = h('span', {}, n.name); tag.hidden = true; tags.append(tag); npcState.push({ x: n.x, y: 0.05, z: n.z, vy: 0, ground: true, yaw: 0, pose: createPose(), moving: false, mode: n.walk ? { k: 'wander', r: 4, sp: 1.4, cx: n.x, cz: n.z, wait: 0, goal: null } : null, tag }); });
-      mySpeed = SPEED; remoteApis = new Map(); gtime = 0; waiters = []; blockMoves = []; worldDirty = false; rebuild(); buildUi(); startScripts(); startPy();
+      checkAt = -1; mySpeed = SPEED; remoteApis = new Map(); gtime = 0; waiters = []; blockMoves = []; worldDirty = false; rebuild(); buildUi(); startScripts(); startPy();
       if (!options.local) { connect(); sendTimer = setInterval(() => sendWs({ type: 'state', state: state() }), 66); }
       last = performance.now(); acc = 0; frame = requestAnimationFrame(loop);
     });

@@ -11,8 +11,9 @@ function createRenderer(canvas) {
   gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
     attribute vec3 p; attribute vec3 n;
     uniform mat4 vp; uniform vec3 pos, size; uniform vec4 model; uniform float scale; uniform vec4 joint;
-    varying float light;
+    varying float light; varying vec3 lp, ln;
     void main(){
+      lp = (p + 0.5) * size; ln = n;
       vec3 v = p * size + pos, m = n;
       // joint: мах вперёд-назад, отведение в сторону, точка вращения x и y
       float c = cos(joint.y), s = sin(joint.y);
@@ -32,11 +33,45 @@ function createRenderer(canvas) {
       gl_Position = vp * vec4(v, 1.0);
     }`));
   gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `
-    precision mediump float; uniform vec3 color; varying float light;
-    void main(){ gl_FragColor = vec4(color * light, 1.0); }`));
+    precision mediump float; uniform vec3 color, tint; uniform float mat, alpha; varying float light; varying vec3 lp, ln;
+    float rnd(vec2 v){ return fract(sin(dot(v, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec3 c = color; float l = light;
+      if (mat > 0.5) {
+        vec2 q = abs(ln.y) > 0.7 ? lp.xz : abs(ln.x) > 0.7 ? lp.zy : lp.xy;
+        if (mat < 1.5) { gl_FragColor = vec4(min(c * 1.25 + 0.12, 1.0), alpha); return; }
+        else if (mat < 2.5) c *= 0.82 + 0.18 * step(0.5, fract(q.y * 2.2 + 0.18 * sin(q.x * 3.0))) + 0.08 * rnd(floor(q * vec2(3.0, 14.0))) - (fract(q.y * 1.1) < 0.05 ? 0.25 : 0.0);
+        else if (mat < 3.5) { float row = floor(q.y / 0.4); float x = q.x / 0.9 + mod(row, 2.0) * 0.5;
+          if (fract(q.y / 0.4) < 0.14 || fract(x) < 0.07) c = mix(c, vec3(0.85), 0.7); else c *= 0.88 + 0.2 * rnd(vec2(floor(x), row)); }
+        else if (mat < 4.5) c *= 0.75 + 0.4 * rnd(floor(q * 7.0));
+        else if (mat < 5.5) l = light * (0.92 + 0.3 * pow(abs(sin(q.x * 1.3 + q.y * 0.9)), 6.0));
+        else if (mat < 6.5) c = mix(c, vec3(1.0), fract((q.x + q.y) * 0.45) < 0.09 ? 0.75 : 0.15);
+        else c *= 0.8 + 0.22 * rnd(floor(q * 2.6)) + 0.1 * rnd(floor(q * 9.0));
+      }
+      gl_FragColor = vec4(c * l * tint, alpha);
+    }`));
   gl.bindAttribLocation(prog, 0, 'p'); gl.bindAttribLocation(prog, 1, 'n');
   gl.linkProgram(prog); gl.useProgram(prog);
 
+  // формы: куб, шар, цилиндр, клин (горка поднимается в сторону +z)
+  const shapes = {};
+  const mesh = (name, arr) => { const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); shapes[name] = { buf, n: arr.length / 6 }; };
+  {
+    const ball = [], cyl = [], W = 16, H = 10;
+    const at = (i, j) => { const a = i / W * Math.PI * 2, b = j / H * Math.PI - Math.PI / 2; const n = [Math.cos(b) * Math.cos(a), Math.sin(b), Math.cos(b) * Math.sin(a)]; return [...n.map((v) => v / 2), ...n]; };
+    for (let i = 0; i < W; i++) for (let j = 0; j < H; j++) ball.push(...at(i, j), ...at(i + 1, j), ...at(i + 1, j + 1), ...at(i, j), ...at(i + 1, j + 1), ...at(i, j + 1));
+    for (let i = 0; i < 20; i++) {
+      const a = i / 20 * Math.PI * 2, b = (i + 1) / 20 * Math.PI * 2;
+      const side = (t, y) => [Math.cos(t) / 2, y, Math.sin(t) / 2, Math.cos(t), 0, Math.sin(t)];
+      cyl.push(...side(a, -0.5), ...side(b, -0.5), ...side(b, 0.5), ...side(a, -0.5), ...side(b, 0.5), ...side(a, 0.5));
+      for (const y of [-0.5, 0.5]) cyl.push(0, y, 0, 0, y * 2, 0, Math.cos(a) / 2, y, Math.sin(a) / 2, 0, y * 2, 0, Math.cos(b) / 2, y, Math.sin(b) / 2, 0, y * 2, 0);
+    }
+    mesh('ball', ball); mesh('cyl', cyl);
+    const w = [], tri = (n, ...pts) => pts.forEach((p) => w.push(...p, ...n)), k = Math.SQRT1_2;
+    const A = [-.5, -.5, -.5], B = [.5, -.5, -.5], C = [.5, -.5, .5], D = [-.5, -.5, .5], E = [-.5, .5, .5], F = [.5, .5, .5];
+    tri([0, -1, 0], A, B, C, A, C, D); tri([0, 0, 1], D, C, F, D, F, E); tri([0, k, -k], A, E, F, A, F, B); tri([-1, 0, 0], A, D, E); tri([1, 0, 0], B, F, C);
+    mesh('ramp', w);
+  }
   const data = [];
   for (const n of [[0,0,1],[0,0,-1],[1,0,0],[-1,0,0],[0,1,0],[0,-1,0]]) {
     const u = n[0] ? [0,1,0] : [1,0,0];
@@ -47,14 +82,17 @@ function createRenderer(canvas) {
   const mainBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, mainBuf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+  shapes.box = { buf: mainBuf, n: 36 };
+  let shape = shapes.box, tint = [1, 1, 1];
   const setupMain = () => {
-    gl.bindBuffer(gl.ARRAY_BUFFER, mainBuf);
+    gl.bindBuffer(gl.ARRAY_BUFFER, shape.buf);
     for (const [loc, off] of [[0, 0], [1, 12]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 24, off); }
   };
   setupMain();
   const U = {};
-  for (const n of ['vp','pos','size','model','scale','joint','color']) U[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['vp','pos','size','model','scale','joint','color','tint','mat','alpha']) U[n] = gl.getUniformLocation(prog, n);
   gl.enable(gl.DEPTH_TEST);
+  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
   /* Наклейки: настоящие фото на одежде (одна текстура вместо сотен кубиков, поэтому без пикселей) */
   const dprog = gl.createProgram();
@@ -137,13 +175,18 @@ function createRenderer(canvas) {
   const rgb = (h) => cache[h] ||= [1, 3, 5].map((i) => parseInt(h.slice(i, i+2), 16) / 255);
 
   function box(b, x = 0, y = 0, z = 0, yaw = 0, scale = 1, swing = 0, roll = 0) {
-    gl.uniform3fv(U.pos, b.pos);
+    const sh = shapes[b.sh] || shapes.box;
+    if (sh !== shape) { shape = sh; setupMain(); }
+    const a = b.alpha ?? 1;
+    if (a < 1) { gl.enable(gl.BLEND); gl.depthMask(false); } else { gl.disable(gl.BLEND); gl.depthMask(true); }
+    gl.uniform1f(U.mat, b.mat || 0); gl.uniform1f(U.alpha, a);
+    if (b.yaw != null) { x = b.pos[0]; y = b.pos[1]; z = b.pos[2]; yaw = b.yaw; gl.uniform3f(U.pos, 0, 0, 0); } else gl.uniform3fv(U.pos, b.pos);
     gl.uniform3fv(U.size, b.size);
     gl.uniform3fv(U.color, rgb(b.color));
     gl.uniform4f(U.model, x, y, z, yaw);
     gl.uniform1f(U.scale, scale);
     gl.uniform4f(U.joint, swing, roll, b.pivot?.[0] || 0, b.pivot?.[1] || 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 36);
+    gl.drawArrays(gl.TRIANGLES, 0, shape.n);
   }
 
   return {
@@ -155,6 +198,7 @@ function createRenderer(canvas) {
       if (!w || !h) return null;
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       gl.viewport(0, 0, w, h);
+      gl.depthMask(true); gl.uniform3fv(U.tint, tint);
       gl.clear(overlay ? gl.DEPTH_BUFFER_BIT : gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const norm = (v) => { const l = Math.hypot(...v) || 1; return v.map((c) => c / l); };
       const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
@@ -182,6 +226,7 @@ function createRenderer(canvas) {
         (b.tex ? decal : box)(b, x, y, z, yaw, scale, pose?.[b.limb] || 0, b.limb?.endsWith('a') ? b.side * (pose?.spread || 0) : 0);
     },
     set onTexture(fn) { onTex = fn; },
+    set tint(v) { tint = v || [1, 1, 1]; },
     get loading() { return loading; }
   };
 }

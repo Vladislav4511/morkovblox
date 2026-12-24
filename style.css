@@ -412,3 +412,5 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 #stTop b{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .st-list{display:flex;flex-direction:column;gap:4px}
 .st-list button{text-align:left}
+@media (orientation:landscape) and (max-height:560px){#stPanel.min{bottom:auto}}
+@media (orientation:landscape) and (max-height:560px){#studio:has(#stPanel.min) #stCanvas{width:100%}}
