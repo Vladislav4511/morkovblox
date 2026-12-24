@@ -241,24 +241,30 @@ class _Api:
 
 class Player(_Api):
     _what = 'player'
-    _Wr = ('x', 'y', 'z', 'score', 'speed')
+    _Wr = ('x', 'y', 'z', 'score', 'speed', 'health', 'jump_power', 'gravity')
 
     def _g(self):
         return W['me']
 
     def __getattr__(self, k):
         d = W['me']
-        if k in ('x', 'y', 'z', 'score', 'speed', 'name'):
+        if k in ('x', 'y', 'z', 'score', 'speed', 'name', 'health', 'jump_power', 'gravity'):
             return d[k]
         raise AttributeError(f'У объекта «player» нет «{k}»')
 
     def _set(self, k, v):
         v = _num(v)
+        object.__setattr__(self, '_hp', W['me']['health'])
         W['me'][k] = v
         if k in ('x', 'y', 'z'):
             out(t='cmd', c='teleport', a=[W['me']['x'], W['me']['y'], W['me']['z']])
         elif k == 'score':
             out(t='cmd', c='set_score', a=[v])
+        elif k == 'health':
+            W['me'][k] = max(0.0, min(100.0, v))
+            out(t='cmd', c='damage', a=[self._hp - W['me'][k]])
+        elif k in ('jump_power', 'gravity'):
+            out(t='cmd', c=k, a=[v])
         else:
             out(t='cmd', c='speed', a=[v])
 
@@ -267,7 +273,17 @@ class Player(_Api):
         out(t='cmd', c='teleport', a=[x, y, z])
 
     def kill(self):
+        W['me']['health'] = 100.0
         out(t='cmd', c='kill', a=[])
+
+    def damage(self, n=10):
+        n = _num(n)
+        left = W['me']['health'] - n
+        W['me']['health'] = 100.0 if left <= 0 else min(100.0, left)
+        out(t='cmd', c='damage', a=[n])
+
+    def heal(self, n=100):
+        self.damage(-_num(n))
 
     def launch(self, v=14):
         out(t='cmd', c='launch', a=[_num(v)])
@@ -278,7 +294,7 @@ class Player(_Api):
 
 class Remote(_Api):
     _what = 'игрок'
-    _Wr = ('score', 'speed')
+    _Wr = ('score', 'speed', 'jump_power', 'gravity')
 
     def __init__(self, i):
         object.__setattr__(self, '_id', i)
@@ -292,13 +308,13 @@ class Remote(_Api):
     def __getattr__(self, k):
         if k in ('x', 'y', 'z', 'name'):
             return self._d()[k]
-        if k in ('score', 'speed'):
-            return 0 if k == 'score' else 6
+        if k in ('score', 'speed', 'health', 'jump_power', 'gravity'):
+            return {'score': 0, 'speed': 6, 'health': 100, 'jump_power': 8.5, 'gravity': 24}[k]
         raise AttributeError(f'У объекта «игрок» нет «{k}»')
 
     def _set(self, k, v):
         self._d()
-        out(t='cmd', c='remote', a=[self._id, k, _num(v)])
+        out(t='cmd', c='remote', a=[self._id, 'jump' if k == 'jump_power' else k, _num(v)])
 
     def _do(self, c, *a):
         self._d()
@@ -312,6 +328,12 @@ class Remote(_Api):
 
     def launch(self, v=14):
         self._do('launch', _num(v))
+
+    def damage(self, n=10):
+        self._do('damage', _num(n))
+
+    def heal(self, n=100):
+        self._do('heal', _num(n))
 
     def say(self, text):
         self._do('say', str(text))
@@ -372,7 +394,7 @@ class Npc(_Api):
 
 class Block(_Api):
     _what = 'блок'
-    _Wr = ('x', 'y', 'z', 'color', 'visible', 'width', 'height', 'length')
+    _Wr = ('x', 'y', 'z', 'color', 'visible', 'width', 'height', 'length', 'solid', 'name')
     _MAP = {'color': 'c', 'visible': 'vis', 'width': 'sx', 'height': 'sy', 'length': 'sz'}
 
     def __init__(self, i):
@@ -390,12 +412,18 @@ class Block(_Api):
         if k == 'color':
             if not (isinstance(v, str) and len(v) == 7 and v[0] == '#'):
                 raise GameError('Цвет должен быть вида "#ff0000"')
-        elif k == 'visible':
+        elif k in ('visible', 'solid'):
             v = bool(v)
+        elif k == 'name':
+            v = str(v)[:24]
         else:
             v = _num(v)
         self._d()[self._MAP.get(k, k)] = v
         out(t='cmd', c='block_set', a=[self._i, k, v])
+
+    def destroy(self):
+        self._d()['vis'] = False
+        out(t='cmd', c='block_destroy', a=[self._i])
 
     def hide(self):
         self._set('visible', False)
@@ -491,10 +519,51 @@ def ui(n, text):
 
 
 def get_block(n):
+    if isinstance(n, str):
+        for i, d in enumerate(W['blocks']):
+            if d['name'] == n:
+                return _blocks[i]
+        raise GameError(f'Нет блока «{n}»')
     n = int(_num(n))
     if not 1 <= n <= len(_blocks):
         raise GameError(f'Нет блока с номером {n}')
     return _blocks[n - 1]
+
+
+def get_blocks(name):
+    return [_blocks[i] for i, d in enumerate(W['blocks']) if d['name'] == name or d['g'] == name]
+
+
+_TYPES = set()
+
+
+def _color(v):
+    if not (isinstance(v, str) and len(v) == 7 and v[0] == '#' and all(c in '0123456789abcdefABCDEF' for c in v[1:])):
+        raise GameError('Цвет должен быть вида "#ff0000"')
+    return v
+
+
+def create_block(kind, x, y, z, color=None):
+    if kind not in _TYPES:
+        raise GameError('Такого блока нет. Есть: ' + ', '.join(sorted(_TYPES)))
+    if len(_blocks) >= 600:
+        raise GameError('Блоков уже слишком много')
+    if color is not None:
+        _color(color)
+    x, y, z = max(-100, min(100, _num(x))), max(-5, min(100, _num(y))), max(-100, min(100, _num(z)))
+    out(t='cmd', c='block_new', a=[kind, x, y, z, color])
+    # размеры и свойства берём как у обычного блока этого вида
+    sx, sy, sz, c, solid = _SIZES[kind]
+    W['blocks'].append(dict(x=x, y=y, z=z, sx=sx, sy=sy, sz=sz, c=color or c, vis=True, solid=solid, name='', g=''))
+    _blocks.append(Block(len(_blocks)))
+    return _blocks[-1]
+
+
+_SIZES = {}
+
+
+def set_sky(color):
+    out(t='cmd', c='sky', a=[_color(color)])
 
 
 def get_npc(k):
@@ -539,7 +608,7 @@ def _env(kind, idx):
         _BUILTINS = _builtins()
     env = {'__builtins__': _BUILTINS, '__name__': 'game', '_gw_aw': _aw, '_gw_yield': _yield, 'player': player, 'players': players,
            'wait': wait, 'say': say, 'play': play, 'add_score': add_score, 'set_score': set_score, 'win': win, 'kill': kill, 'ui': ui,
-           'get_block': get_block, 'get_npc': get_npc, 'time': game_time, 'math': math, 'random': random, 'print': _print, 'self': None}
+           'get_block': get_block, 'get_npc': get_npc, 'get_blocks': get_blocks, 'create_block': create_block, 'set_sky': set_sky, 'time': game_time, 'math': math, 'random': random, 'print': _print, 'self': None}
     for i in range(20):
         env['player%d' % (i + 1)] = Slot(i)
     if kind == 'block':
@@ -610,13 +679,15 @@ def _call_handler(sc, name):
 
 
 def _load(m):
-    global _blocks, _npcs, _SOUNDS
+    global _blocks, _npcs, _SOUNDS, _TYPES, _SIZES
     stop()
     _SOUNDS = set(m.get('sounds', []))
+    _SIZES = m.get('sizes', {})
+    _TYPES = set(_SIZES)
     me = m['me']
-    W['me'] = dict(id=me['id'], x=me['x'], y=me['y'], z=me['z'], score=0, speed=me.get('speed', 6.0), name=me.get('name', ''))
+    W['me'] = dict(id=me['id'], x=me['x'], y=me['y'], z=me['z'], score=0, speed=me.get('speed', 6.0), name=me.get('name', ''), health=100.0, jump_power=8.5, gravity=24.0)
     W['npcs'] = [dict(x=n['x'], y=n['y'], z=n['z'], name=n['name']) for n in m['npcs']]
-    W['blocks'] = [dict(x=b[0], y=b[1], z=b[2], sx=b[3], sy=b[4], sz=b[5], c=b[6], vis=True) for b in m['blocks']]
+    W['blocks'] = [dict(x=b[0], y=b[1], z=b[2], sx=b[3], sy=b[4], sz=b[5], c=b[6], vis=b[7], solid=b[8], name=b[9], g=b[10]) for b in m['blocks']]
     W['time'] = 0.0
     _blocks = [Block(i) for i in range(len(W['blocks']))]
     _npcs = [Npc(i) for i in range(len(W['npcs']))]
@@ -642,6 +713,9 @@ def _load(m):
 def _state(m):
     me = m['me']
     W['me'].update(id=me.get('id', W['me']['id']), x=me['x'], y=me['y'], z=me['z'], score=me['score'], speed=me['speed'])
+    for k in ('health', 'jump_power', 'gravity'):
+        if k in me:
+            W['me'][k] = me[k]
     W['time'] = m['time']
     for i, n in enumerate(m['npcs']):
         if i < len(W['npcs']):

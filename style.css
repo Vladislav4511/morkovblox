@@ -403,3 +403,12 @@ nav{display:flex;gap:8px;flex:1;justify-content:center}
 .adm-checks{display:flex;flex-wrap:wrap;gap:6px 14px}
 .adm-checks label{display:flex;flex-direction:row;align-items:center;gap:6px}
 .adm-list{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
+
+#ughp{position:absolute;left:50%;top:12px;transform:translateX(-50%);width:180px;height:22px;background:#000a;border:2px solid #fff;border-radius:11px;overflow:hidden;pointer-events:none;z-index:2}
+#ughp[hidden]{display:none}
+#ughp i{position:absolute;left:0;top:0;bottom:0;background:#e8505b}
+#ughp span{position:relative;display:block;text-align:center;color:#fff;font-weight:900;font-size:.8rem;line-height:18px}
+#stTop .st-ico{padding-left:8px;padding-right:8px}
+#stTop b{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.st-list{display:flex;flex-direction:column;gap:4px}
+.st-list button{text-align:left}

@@ -8,7 +8,7 @@ const Play = (() => {
     for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
     return e;
   };
-  let root, canvas, tags, uiBox, stick, knob, jumpBtn, actBtn, gear, sayEl, winEl, loader, loaderText, bar, menu;
+  let root, canvas, tags, uiBox, stick, knob, jumpBtn, actBtn, gear, sayEl, winEl, loader, loaderText, bar, menu, hpEl;
   let r = null, active = false, busy = false, frame = 0, last = 0, acc = 0, opts, data, solids = [], statics = [], staticAt = 0;
   let me, camYaw = 0, camPitch = 0.1, ws = null, sendTimer, retryTimer, loadTimer, myId = 0, joinedAt = Date.now(), timers = [], runId = 0;
   let score = 0, hidden = new Set(), inside = new Set(), spawn = [0, 1, 0], jumpHeld = false, actKind = null, actTarget = null, sayTimer = 0, winTimer = 0, started = 0;
@@ -23,9 +23,10 @@ const Play = (() => {
     jumpBtn = h('button', { type: 'button', id: 'ugjump' }, 'Прыжок'); actBtn = h('button', { type: 'button', id: 'ugact', hidden: true }, '');
     gear = h('button', { type: 'button', id: 'uggear', 'aria-label': 'Настройки игры' }, '⚙️');
     sayEl = h('div', { id: 'ugsay', hidden: true }); winEl = h('div', { id: 'ugwin', hidden: true });
+    hpEl = h('div', { id: 'ughp', hidden: true }, h('i'), h('span', {}));
     bar = h('span', { id: 'ugbar' }); loaderText = h('p', {});
     loader = h('div', { id: 'ugloader', hidden: true }, h('span', { class: 'logo' }, h('i'), 'Морковь', h('b', {}, 'блокс')), loaderText, h('span', { class: 'track' }, bar));
-    root.append(canvas, tags, uiBox, gear, stick, jumpBtn, actBtn, sayEl, winEl, loader);
+    root.append(canvas, tags, uiBox, gear, stick, jumpBtn, actBtn, sayEl, winEl, hpEl, loader);
     document.body.append(root);
     menu = GameMenu.mount({
       root, gear, name: 'ugc',
@@ -73,7 +74,23 @@ const Play = (() => {
   function showSay(text) {
     sayEl.textContent = text; sayEl.hidden = false; clearTimeout(sayTimer); sayTimer = setTimeout(() => (sayEl.hidden = true), 3200);
   }
-  function respawn() { me.x = spawn[0]; me.y = spawn[1] + 0.2; me.z = spawn[2]; me.vy = 0; }
+  function respawn() { me.x = spawn[0]; me.y = spawn[1] + 0.2; me.z = spawn[2]; me.vy = 0; health = 100; showHp(); }
+  // здоровье, прыжок, гравитация
+  let health = 100;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  function showHp() { if (!hpEl) return; hpEl.hidden = health >= 100; hpEl.firstChild.style.width = health + '%'; hpEl.lastChild.textContent = `❤️ ${Math.ceil(health)}`; }
+  function hurt(n) { health = clamp(health - n, 0, 100); if (health <= 0) { respawn(); Sound.play('lose'); } showHp(); }
+  const setJump = (v) => { me.jumpV = clamp(v, 0, 40); };
+  const setGrav = (v) => { me.grav = clamp(v, 2, 100); };
+  function setSky(c) { data.sky = c; root.style.background = c; }
+  const MAX_BLOCKS = 600;
+  function createBlock(type, x, y, z, color) {
+    if (data.blocks.length >= MAX_BLOCKS || !Object.hasOwn(U.TYPES, type)) return -1;
+    const b = U.newBlock(type, clamp(x, -100, 100), clamp(y, -5, 100), clamp(z, -100, 100));
+    if (color) b.c = color;
+    data.blocks.push(b); worldDirty = true;
+    return data.blocks.length - 1;
+  }
   async function runActs(list, ctx = {}) {
     const id = runId;
     for (const a of list || []) {
@@ -140,6 +157,7 @@ const Play = (() => {
     f().catch((e) => { e.$rt = hd.$rt; pyErr(hd.label, e); });
   }
   function hexOk(v) { if (typeof v !== 'string' || !/^#[0-9a-f]{6}$/i.test(v)) throw PE('Цвет должен быть вида "#ff0000"'); return v.toLowerCase(); }
+  const blockIdx = (k) => (typeof k === 'string' ? data.blocks.findIndex((b) => b.name === k) : numA(k) - 1);
   function makeApis() {
     const B = Py.builtins({ print: (s) => showSay('🐍 ' + s) }), mk = B.mkApi;
     const player = mk('player', {
@@ -147,12 +165,16 @@ const Play = (() => {
       kill: () => { respawn(); Sound.play('lose'); return null; },
       launch: (v = 14) => { me.vy = numA(v); me.ground = false; return null; },
       say: (t) => { showSay(Py.str(t)); return null; },
+      damage: (n = 10) => { hurt(numA(n)); return null; }, heal: (n = 100) => { hurt(-numA(n)); return null; },
       distance_to: (o) => dist2(player, o),
       touching: (o) => dist2(player, o) < 1.2 && Math.abs(xzOf(player)[2] - xzOf(o)[2]) < 2
     }, {
       x: { get: () => me.x, set: (v) => { me.x = numA(v); } }, y: { get: () => me.y, set: (v) => { me.y = numA(v); me.vy = 0; } }, z: { get: () => me.z, set: (v) => { me.z = numA(v); } },
       name: { get: () => opts.nick || 'Игрок' }, score: { get: () => score, set: (v) => setScore(numA(v)) },
-      speed: { get: () => mySpeed, set: (v) => { mySpeed = Math.min(20, Math.max(0, numA(v))); } }
+      speed: { get: () => mySpeed, set: (v) => { mySpeed = Math.min(20, Math.max(0, numA(v))); } },
+      health: { get: () => health, set: (v) => { hurt(health - numA(v)); } },
+      jump_power: { get: () => me.jumpV ?? 8.5, set: (v) => setJump(numA(v)) },
+      gravity: { get: () => me.grav ?? 24, set: (v) => setGrav(numA(v)) }
     });
     npcApis = data.npcs.map((n, i) => {
       const s = npcState[i];
@@ -174,20 +196,24 @@ const Play = (() => {
       });
       return api;
     });
-    blockApis = data.blocks.map((b, i) => {
+    const makeBlock = (b, i) => {
       const dirty = () => { worldDirty = true; };
       const api = mk('блок ' + (i + 1), {
         hide: () => { hidden.add(i); dirty(); return null; }, show: () => { hidden.delete(i); dirty(); return null; },
+        destroy: () => { hidden.add(i); b.gone = true; dirty(); return null; },
         distance_to: (o) => dist2(api, o),
         touching: (o) => { const q = xzOf(o); return Math.abs(q[0] - b.x) < b.sx / 2 + 0.7 && Math.abs(q[1] - b.z) < b.sz / 2 + 0.7 && q[2] < b.y + b.sy + 0.5 && q[2] + 1.8 > b.y - 0.3; },
         move_to: (x, y, z, sp = 3) => new Promise((ok) => { const old = blockMoves.findIndex((m) => m.i === i); if (old >= 0) { blockMoves[old].res(); blockMoves.splice(old, 1); } blockMoves.push({ i, x: numA(x), y: numA(y), z: numA(z), sp: Math.max(0.1, numA(sp)), res: ok }); })
       }, {
         x: { get: () => b.x, set: (v) => { b.x = numA(v); dirty(); } }, y: { get: () => b.y, set: (v) => { b.y = numA(v); dirty(); } }, z: { get: () => b.z, set: (v) => { b.z = numA(v); dirty(); } },
-        color: { get: () => b.c, set: (v) => { b.c = hexOk(v); } }, visible: { get: () => !hidden.has(i), set: (v) => { if (v) hidden.delete(i); else hidden.add(i); dirty(); } },
+        color: { get: () => b.c, set: (v) => { b.c = hexOk(v); dirty(); } },
+        name: { get: () => b.name || '', set: (v) => { b.name = Py.str(v).slice(0, 24); } },
+        solid: { get: () => b.solid !== false, set: (v) => { b.solid = !!v; dirty(); } }, visible: { get: () => !hidden.has(i), set: (v) => { if (v) hidden.delete(i); else hidden.add(i); dirty(); } },
         width: { get: () => b.sx, set: (v) => { b.sx = Math.min(40, Math.max(0.2, numA(v))); dirty(); } }, height: { get: () => b.sy, set: (v) => { b.sy = Math.min(40, Math.max(0.1, numA(v))); dirty(); } }, length: { get: () => b.sz, set: (v) => { b.sz = Math.min(40, Math.max(0.2, numA(v))); dirty(); } }
       });
       return api;
-    });
+    };
+    blockApis = data.blocks.map(makeBlock);
     // другие игроки: команды уходят им через сервер
     const send = (id, c, a) => sendWs({ type: 'cmd', to: id, c, a });
     const remoteOf = (id) => {
@@ -199,11 +225,13 @@ const Play = (() => {
         kill: () => { need(); send(id, 'kill', []); return null; },
         launch: (v = 14) => { need(); send(id, 'launch', [numA(v)]); return null; },
         say: (t) => { need(); send(id, 'say', [Py.str(t)]); return null; },
+        damage: (n = 10) => { need(); send(id, 'damage', [numA(n)]); return null; }, heal: (n = 100) => { need(); send(id, 'heal', [numA(n)]); return null; },
         distance_to: (t) => dist2(api, t),
         touching: (t) => dist2(api, t) < 1.2 && Math.abs(xzOf(api)[2] - xzOf(t)[2]) < 2
       }, {
         x: { get: () => need().x }, y: { get: () => need().y }, z: { get: () => need().z }, name: { get: () => need().nick },
-        score: { get: () => 0, set: (v) => { need(); send(id, 'score', [numA(v)]); } }, speed: { get: () => 6, set: (v) => { need(); send(id, 'speed', [numA(v)]); } }
+        score: { get: () => 0, set: (v) => { need(); send(id, 'score', [numA(v)]); } }, speed: { get: () => 6, set: (v) => { need(); send(id, 'speed', [numA(v)]); } },
+        health: { get: () => 100 }, jump_power: { get: () => 8.5, set: (v) => { need(); send(id, 'jump', [numA(v)]); } }, gravity: { get: () => 24, set: (v) => { need(); send(id, 'gravity', [numA(v)]); } }
       });
       remoteApis.set(id, api); return api;
     };
@@ -214,7 +242,7 @@ const Play = (() => {
     };
     refreshPlayers();
     // player2, player3…: N-й по порядку входа в игру, выбирается в момент обращения
-    const slotNames = ['x', 'y', 'z', 'name', 'score', 'speed'], slotMethods = ['teleport', 'kill', 'launch', 'say', 'distance_to', 'touching'];
+    const slotNames = ['x', 'y', 'z', 'name', 'score', 'speed', 'health', 'jump_power', 'gravity'], slotMethods = ['teleport', 'kill', 'launch', 'say', 'damage', 'heal', 'distance_to', 'touching'];
     slotApis = Array.from({ length: 20 }, (_, i) => {
       const t = () => { const a = playersList[i]; if (!a) throw PE(`Игрока №${i + 1} сейчас нет в игре`); return a; };
       return mk('игрок ' + (i + 1), Object.fromEntries(slotMethods.map((k) => [k, (...a) => t().$methods[k](...a)])),
@@ -230,7 +258,10 @@ const Play = (() => {
       win: (t = 'Победа!') => { winEl.textContent = '🏆 ' + Py.str(t); winEl.hidden = false; Sound.play('win'); clearTimeout(winTimer); winTimer = setTimeout(() => (winEl.hidden = true), 4500); return null; },
       kill: () => player.$methods.kill(),
       ui: (id, text) => { const u = data.ui[numA(id) - 1]; if (!u) throw PE(`Нет UI с номером ${id}`); u.text = Py.str(text).slice(0, 60); refreshUi(); return null; },
-      get_block: (n) => { const a = blockApis[numA(n) - 1]; if (!a) throw PE(`Нет блока с номером ${n}`); return a; },
+      get_block: (n) => { const a = blockApis[blockIdx(n)]; if (!a) throw PE(`Нет блока «${Py.str(n)}»`); return a; },
+      get_blocks: (name) => data.blocks.flatMap((b, i) => (b.name === name || b.g === name ? [blockApis[i]] : [])),
+      create_block: (type, x, y, z, color) => { const i = createBlock(type, numA(x), numA(y), numA(z), color == null ? null : hexOk(color)); if (i < 0) throw PE('Нельзя создать такой блок (или блоков уже слишком много)'); blockApis[i] = makeBlock(data.blocks[i], i); return blockApis[i]; },
+      set_sky: (c) => { setSky(hexOk(c)); return null; },
       get_npc: (k) => { const i = typeof k === 'number' ? k - 1 : data.npcs.findIndex((n) => n.name === k); const a = npcApis[i]; if (!a) throw PE(`Нет персонажа «${Py.str(k)}»`); return a; },
       time: () => gtime
     };
@@ -258,15 +289,15 @@ const Play = (() => {
     data.npcs.forEach((n, i) => { if (n.code?.trim()) { npcH[i] = { real: true, kind: 'npc', idx: i }; scripts.push({ kind: 'npc', idx: i, label: `Персонаж «${n.name}»`, code: n.code }); } });
     data.ui.forEach((u, i) => { if (u.k === 'button' && u.code?.trim()) { uiReal[i] = true; scripts.push({ kind: 'ui', idx: i, label: `Кнопка №${i + 1}`, code: u.code }); } });
     data.scripts.forEach((s, i) => { if (s.on === 'py' && s.code?.trim()) scripts.push({ kind: 'script', idx: i, label: `Скрипт ${i + 1}`, code: s.code }); });
-    PyHost.send({ t: 'load', sounds: Object.keys(U.SOUNDS), scripts,
+    PyHost.send({ t: 'load', sounds: Object.keys(U.SOUNDS), sizes: Object.fromEntries(Object.entries(U.TYPES).map(([k, t]) => [k, [t.sx, t.sy, t.sz, t.c, t.solid]])), scripts,
       me: { id: myId, x: r2(me.x), y: r2(me.y), z: r2(me.z), name: opts.nick || 'Игрок', speed: mySpeed },
       npcs: data.npcs.map((n, i) => ({ x: r2(npcState[i].x), y: r2(npcState[i].y), z: r2(npcState[i].z), name: n.name })),
-      blocks: data.blocks.map((b) => [b.x, b.y, b.z, b.sx, b.sy, b.sz, b.c]) });
+      blocks: data.blocks.map((b, i) => [b.x, b.y, b.z, b.sx, b.sy, b.sz, b.c, !hidden.has(i), b.solid !== false, b.name || '', b.g || '']) });
     realTimer = setInterval(() => {
       if (id !== runId || !active) return;
       const bl = [...bdirty].map((i) => [i, r2(data.blocks[i].x), r2(data.blocks[i].y), r2(data.blocks[i].z)]); bdirty.clear();
       PyHost.send({ t: 'state', time: gtime, bl,
-        me: { id: myId, x: r2(me.x), y: r2(me.y), z: r2(me.z), score, speed: mySpeed },
+        me: { id: myId, x: r2(me.x), y: r2(me.y), z: r2(me.z), score, speed: mySpeed, health, jump_power: me.jumpV ?? 8.5, gravity: me.grav ?? 24 },
         players: [...others].filter(([, q]) => !q.bot).map(([pid, q]) => ({ id: pid, x: r2(q.x), y: r2(q.y), z: r2(q.z), name: q.nick })),
         npcs: npcState.map((s) => [r2(s.x), r2(s.y), r2(s.z)]) });
     }, 50);
@@ -316,7 +347,7 @@ const Play = (() => {
       case 'wait': if (fid) waiters.push({ t: a[0] > 0 ? gtime + Math.min(3600, NUM(a[0])) : 0, res: done }); break;
       case 'remote': {
         const rid = a[0], q = others.get(rid), k = a[1]; if (!q || q.bot) break;
-        const spec = { teleport: 3, kill: 0, launch: 1, say: 1, speed: 1, score: 1 }[k]; if (spec === undefined) break;
+        const spec = { teleport: 3, kill: 0, launch: 1, say: 1, speed: 1, score: 1, damage: 1, heal: 1, jump: 1, gravity: 1 }[k]; if (spec === undefined) break;
         const args = a.slice(2); if (args.length !== spec) break;
         sendWs({ type: 'cmd', to: rid, c: k, a: k === 'say' ? [STR(args[0], 80)] : args.map((v) => NUM(v)) }); break;
       }
@@ -335,9 +366,16 @@ const Play = (() => {
         const i = NUM(a[0]), b = data.blocks[i]; if (!b) break; const k = a[1], v = a[2];
         if (k === 'x' || k === 'y' || k === 'z') b[k] = NUM(v); else if (k === 'color') { if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) b.c = v.toLowerCase(); }
         else if (k === 'visible') { if (v) hidden.delete(i); else hidden.add(i); }
+        else if (k === 'solid') b.solid = !!v; else if (k === 'name') b.name = STR(v, 24);
         else if (k === 'width') b.sx = Math.min(40, Math.max(0.2, NUM(v))); else if (k === 'height') b.sy = Math.min(40, Math.max(0.1, NUM(v))); else if (k === 'length') b.sz = Math.min(40, Math.max(0.2, NUM(v)));
         worldDirty = true; break;
       }
+      case 'damage': hurt(NUM(a[0])); break;
+      case 'jump_power': setJump(NUM(a[0])); break;
+      case 'gravity': setGrav(NUM(a[0])); break;
+      case 'sky': if (typeof a[0] === 'string' && /^#[0-9a-f]{6}$/i.test(a[0])) setSky(a[0]); break;
+      case 'block_new': createBlock(STR(a[0], 12), NUM(a[1]), NUM(a[2]), NUM(a[3]), typeof a[4] === 'string' && /^#[0-9a-f]{6}$/i.test(a[4]) ? a[4] : null); break;
+      case 'block_destroy': { const i = NUM(a[0]); if (data.blocks[i]) { hidden.add(i); data.blocks[i].gone = true; worldDirty = true; } break; }
       case 'block_move': {
         const i = NUM(a[0]); if (!data.blocks[i]) break;
         const old = blockMoves.findIndex((q) => q.i === i); if (old >= 0) { blockMoves[old].res(); blockMoves.splice(old, 1); }
@@ -526,6 +564,10 @@ const Play = (() => {
     else if (c === 'say') showSay(String(a?.[0] ?? '').slice(0, 80));
     else if (c === 'speed') mySpeed = Math.min(20, Math.max(0, n(0)));
     else if (c === 'score') setScore(n(0));
+    else if (c === 'damage') hurt(n(0));
+    else if (c === 'heal') hurt(-n(0));
+    else if (c === 'jump') setJump(n(0));
+    else if (c === 'gravity') setGrav(n(0));
   }
   function connect() {
     ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
@@ -562,7 +604,7 @@ const Play = (() => {
     if (!document.fullscreenElement) root.requestFullscreen?.().catch(() => {});
     root.style.background = data.sky;
     showLoader('Загрузка…', options.local ? 1200 : 3000, () => {
-      busy = false; active = true; score = 0; hidden = new Set(); inside = new Set(); firedScore.clear(); runId++;
+      busy = false; active = true; score = 0; health = 100; showHp(); hidden = new Set(data.blocks.flatMap((b, i) => (b.vis === false ? [i] : []))); inside = new Set(); firedScore.clear(); runId++;
       spawn = U.spawnOf(data); me = { x: spawn[0], y: spawn[1] + 0.2, z: spawn[2], vy: 0, ground: true, moving: false, yaw: 0 };
       camYaw = 0; camPitch = 0.1; dropStick(); keys.clear(); jumpHeld = false; sayEl.hidden = winEl.hidden = actBtn.hidden = true;
       tags.replaceChildren(); npcState.length = 0;
@@ -588,5 +630,5 @@ const Play = (() => {
     showLoader('Выходим из игры…', quick || opts.local ? 600 : 3000, () => { close(); history.back(); });
   }
   function stop() { if (!root || root.hidden) return; clearTimeout(loadTimer); disconnect(); close(); }
-  return { start, stop, debug: () => ({ me, others, data, score, hidden, actKind, teleport: (x, y, z) => Object.assign(me, { x, y, z, vy: 0 }), setCam: (y, p) => { camYaw = y; camPitch = p; }, runActs, press }) };
+  return { start, stop, debug: () => ({ me, others, data, score, hidden, health, npcState, actKind, teleport: (x, y, z) => Object.assign(me, { x, y, z, vy: 0 }), setCam: (y, p) => { camYaw = y; camPitch = p; }, runActs, press }) };
 })();

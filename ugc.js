@@ -46,7 +46,7 @@ const UGC = (() => {
   };
   const newNpc = (x, z) => ({ x, z, name: 'Житель', say: '', skin: { head: '#9aa0a8', torso: '#ffffff', arms: '#ffffff', legs: '#ffffff' }, scale: 1, parts: [], walk: false, press: [], code: '' });
   // имена, которые видит Python-скрипт (кроме встроенных)
-  const PYENV = ['player', 'players', ...Array.from({ length: 20 }, (_, i) => 'player' + (i + 1)), 'self', 'wait', 'say', 'play', 'add_score', 'set_score', 'win', 'kill', 'ui', 'get_block', 'get_npc', 'time'];
+  const PYENV = ['player', 'players', ...Array.from({ length: 20 }, (_, i) => 'player' + (i + 1)), 'self', 'wait', 'say', 'play', 'add_score', 'set_score', 'win', 'kill', 'ui', 'get_block', 'get_npc', 'time', 'get_blocks', 'create_block', 'set_sky'];
 
   // твёрдые тела для физики (тот же вид, что и в «Тюряге»)
   function solidsOf(data) {

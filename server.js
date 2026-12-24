@@ -348,15 +348,15 @@ function cleanGameData(d) {
   out.base = { c: col(d.base?.c, out.base.c), size: Math.round(num(d.base?.size, 20, 120, 60)) };
   out.blocks = (Array.isArray(d.blocks) ? d.blocks : []).slice(0, 500).filter((b) => UGC.TYPES[b?.t]).map((b) => {
     const t = UGC.TYPES[b.t], o = { t: b.t, x: num(b.x, -100, 100), y: num(b.y, -5, 100), z: num(b.z, -100, 100), sx: num(b.sx, 0.2, 40, t.sx), sy: num(b.sy, 0.1, 40, t.sy), sz: num(b.sz, 0.2, 40, t.sz),
-      ...(b.g ? { g: str(b.g, 30) } : {}), c: col(b.c, t.c), solid: b.solid !== false && t.solid !== false ? true : false, touch: acts(b.touch), press: acts(b.press), code: code(b.code) };
+      ...(b.g ? { g: str(b.g, 30) } : {}), ...(b.name ? { name: str(b.name, 24) } : {}), ...(b.vis === false ? { vis: false } : {}), c: col(b.c, t.c), solid: b.solid !== false && t.solid !== false ? true : false, touch: acts(b.touch), press: acts(b.press), code: code(b.code) };
     if (t.c2) o.c2 = col(b.c2, t.c2);
     return o;
   });
   out.npcs = (Array.isArray(d.npcs) ? d.npcs : []).slice(0, 20).map((n) => ({ x: num(n?.x, -100, 100), z: num(n?.z, -100, 100), name: str(n?.name, 16, 'Житель'), say: str(n?.say, 90), walk: n?.walk === true,
     skin: { head: col(n?.skin?.head, '#9aa0a8'), torso: col(n?.skin?.torso, '#ffffff'), arms: col(n?.skin?.arms, '#ffffff'), legs: col(n?.skin?.legs, '#ffffff') }, scale: num(n?.scale, 0.4, 3, 1),
     parts: (Array.isArray(n?.parts) ? n.parts : []).slice(0, 8).map((p) => ({ c: col(p?.c, '#ffffff'), sx: num(p?.sx, 0.1, 6, 1), sy: num(p?.sy, 0.1, 6, 1), sz: num(p?.sz, 0.1, 6, 1), ox: num(p?.ox, -6, 6), oy: num(p?.oy, -1, 10), oz: num(p?.oz, -6, 6) })), press: acts(n?.press), code: code(n?.code) }));
-  out.ui = (Array.isArray(d.ui) ? d.ui : []).slice(0, 20).filter((u) => UGC.UIK[u?.k]).map((u) => ({ k: u.k, text: str(u.text, 40), pos: Object.hasOwn(UGC.POS, u.pos) ? u.pos : 'tl', c: col(u.c, '#ffffff'), bg: u.bg ? col(u.bg, '') : '', fs: num(u.fs, 10, 60, 18), x: u.x == null ? null : num(u.x, 0, 100), y: u.y == null ? null : num(u.y, 0, 100), press: acts(u.press), code: code(u.code) }));
-  out.scripts = (Array.isArray(d.scripts) ? d.scripts : []).slice(0, 20).filter((x) => ['start', 'timer', 'score', 'py'].includes(x?.on)).map((x) => ({ on: x.on, code: code(x.code), every: num(x.every, 1, 600, 5), n: num(x.n, 0, 100000, 10), acts: acts(x.acts) }));
+  out.ui = (Array.isArray(d.ui) ? d.ui : []).slice(0, 20).filter((u) => UGC.UIK[u?.k]).map((u) => ({ k: u.k, ...(u.name ? { name: str(u.name, 24) } : {}), text: str(u.text, 40), pos: Object.hasOwn(UGC.POS, u.pos) ? u.pos : 'tl', c: col(u.c, '#ffffff'), bg: u.bg ? col(u.bg, '') : '', fs: num(u.fs, 10, 60, 18), x: u.x == null ? null : num(u.x, 0, 100), y: u.y == null ? null : num(u.y, 0, 100), press: acts(u.press), code: code(u.code) }));
+  out.scripts = (Array.isArray(d.scripts) ? d.scripts : []).slice(0, 20).filter((x) => ['start', 'timer', 'score', 'py'].includes(x?.on)).map((x) => ({ on: x.on, ...(x.name ? { name: str(x.name, 24) } : {}), code: code(x.code), every: num(x.every, 1, 600, 5), n: num(x.n, 0, 100000, 10), acts: acts(x.acts) }));
   if (bad) return { error: 'В тексте игры есть запрещённые слова' };
   return { data: out };
 }
@@ -831,7 +831,7 @@ async function onMessage(socket, m) {
     return;
   }
   if (m.type === 'cmd' && p && p.room.startsWith('g:')) { // команда скрипта другому игроку той же игры
-    const CMDS = { teleport: 3, kill: 0, launch: 1, say: 1, speed: 1, score: 1 };
+    const CMDS = { teleport: 3, kill: 0, launch: 1, say: 1, speed: 1, score: 1, damage: 1, heal: 1, jump: 1, gravity: 1 };
     if (!Object.hasOwn(CMDS, m.c) || !Array.isArray(m.a) || m.a.length !== CMDS[m.c]) return;
     const now = Date.now(); if (now - (p.cmdAt || 0) > 1000) { p.cmdAt = now; p.cmdN = 0; } if (++p.cmdN > 40) return;
     const a = m.a.map((v) => (m.c === 'say' ? String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) : Math.max(-1000, Math.min(1000, Number.isFinite(+v) ? +v : 0))));

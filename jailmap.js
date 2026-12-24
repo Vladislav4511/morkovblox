@@ -227,8 +227,8 @@ const JailMap = (() => {
     && me.y < b.pos[1] + b.size[1] / 2 - 1e-4 && me.y + HEIGHT > b.pos[1] - b.size[1] / 2 + 1e-4;
   function step(me, vx, vz, jump, dt, list) {
     me.jumpCool = Math.max(0, (me.jumpCool || 0) - dt);
-    if (me.ground && jump) { me.vy = JUMP; me.ground = false; }
-    me.vy -= GRAVITY * dt;
+    if (me.ground && jump) { me.vy = me.jumpV ?? JUMP; me.ground = false; }
+    me.vy -= (me.grav ?? GRAVITY) * dt;
     for (const [axis, i, delta] of [['x', 0, vx * dt], ['z', 2, vz * dt]]) {
       if (!delta) continue;
       me[axis] += delta;
