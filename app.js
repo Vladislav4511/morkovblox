@@ -195,6 +195,16 @@ canvas.onpointermove = (e) => {
 };
 canvas.onpointerup = canvas.onpointercancel = () => lastX = null;
 
+let shopX = null;
+const shopCanvas = $('#shopView');
+shopCanvas.onpointerdown = (e) => { shopX = e.clientX; shopCanvas.setPointerCapture(e.pointerId); };
+shopCanvas.onpointermove = (e) => {
+  if (shopX === null) return;
+  shopView?.rotate((e.clientX - shopX) * 0.012 * user.settings.sensitivity);
+  shopX = e.clientX;
+};
+shopCanvas.onpointerup = shopCanvas.onpointercancel = () => shopX = null;
+
 /* ---------- Морковки и магазин ---------- */
 const SHOP_ITEMS = [
   { id: 'glasses', name: '😎 Крутые читерские очки', price: 15, preview: { glasses: true }, bought: '😎', by: 'Морковьблокс' },
@@ -227,7 +237,7 @@ function showShop() {
     buy.onclick = () => buyItem(item);
     row.append(name, buy);
     if (item.timer) { const w = document.createElement('div'); const t = document.createElement('small'); t.className = 'evtimer'; t.dataset.end = item.end; w.className = 'evwrap'; w.append(row, t); tickTimer(); return w; }
-    if (user.admin && item.by) { // админ может убрать неподходящую вещь из магазина
+    if (user.admin && String(item.id).startsWith('c_')) { // админ может убрать неподходящую вещь из магазина
       const ban = document.createElement('button');
       ban.type = 'button'; ban.textContent = '🚫'; ban.title = 'Забанить вещь';
       ban.onclick = async () => {
@@ -283,12 +293,12 @@ $('#openShop').onclick = () => {
   preview(SHOP_ITEMS[0]);
   loadCommunity(); loadEvent();
 };
-$('#openMaker').onclick = () => Maker.open((res) => {
+$('#openMaker').onclick = async () => { if (await blocked('catalog')) return; Maker.open((res) => {
   user.owned = res.user.owned; user.carrots = res.user.carrots; user.avatar = res.user.avatar; user.ownedItems = res.user.ownedItems;
   showCarrots(user.carrots); renderCatalog(); view?.set(av());
   toast('Опубликовано! Вещь уже в магазине и надета на тебя ✨');
   showShop(); preview(SHOP_ITEMS[0]); loadCommunity();
-});
+}); };
 $$('[data-close]').forEach((b) => b.onclick = () => $('#' + b.dataset.close).hidden = true);
 
 /* ---------- Игры ---------- */
@@ -305,8 +315,25 @@ async function showOnline() {
 }
 setInterval(showOnline, 3000);
 
+/* ---------- Запреты от админа ---------- */
+const BAN_TEXT = { obby: 'играть в Обби', fish: 'играть в Рыбалку', jail: 'играть в Тюрягу', games: 'играть в игры игроков', catalog: 'создавать вещи', create: 'создавать игры' };
+const untilText = (t) => (t === -1 ? 'навсегда' : 'до ' + new Date(t).toLocaleString('ru', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
+// морковки и запреты берём с сервера: админ мог их поменять
+async function refreshMe() {
+  try { const me = await api('/api/me'); user.bans = me.user.bans; showCarrots(me.user.carrots); } catch { /* без связи */ }
+}
+async function blocked(kind) {
+  await refreshMe();
+  const t = user.bans?.[kind];
+  if (!t) return false;
+  toast(`Админ запретил тебе ${BAN_TEXT[kind]} ${untilText(t)}`);
+  return true;
+}
+setInterval(() => { if (user && !document.hidden && !$('#home').hidden) refreshMe(); }, 10_000);
+
 $('#openObby').onclick = () => { $('#gamepage').hidden = false; showOnline(); };
-$('#playObby').onclick = () => {
+$('#playObby').onclick = async () => {
+  if (await blocked('obby')) return;
   flush(); // чтобы другие увидели свежий скин
   $('#gamepage').hidden = true;
   Obby.start({
@@ -322,7 +349,8 @@ $('#playObby').onclick = () => {
 };
 
 $('#openFish').onclick = () => { $('#fishpage').hidden = false; showOnline(); };
-$('#playFish').onclick = () => {
+$('#playFish').onclick = async () => {
+  if (await blocked('fish')) return;
   flush();
   $('#fishpage').hidden = true;
   Fishing.start({
@@ -337,7 +365,8 @@ $('#playFish').onclick = () => {
 };
 
 $('#openJail').onclick = () => { $('#jailpage').hidden = false; showOnline(); };
-$('#playJail').onclick = () => {
+$('#playJail').onclick = async () => {
+  if (await blocked('jail')) return;
   flush();
   $('#jailpage').hidden = true;
   Jail.start({
@@ -391,7 +420,7 @@ document.addEventListener('pointerup', () => {
 
 /* ---------- Админ-панель ---------- */
 async function admin(path, body, okText) {
-  try { const r = await api('/api/admin/' + path, body); $('#admMsg').textContent = okText(r); }
+  try { const r = await api('/api/admin/' + path, body); $('#admMsg').textContent = okText(r); toast($('#admMsg').textContent); if (path !== 'hide-item') loadAdminPlayers(); }
   catch (e) { $('#admMsg').textContent = e.message; }
 }
 $('#admBan').onclick = () => {
@@ -400,6 +429,66 @@ $('#admBan').onclick = () => {
     admin('ban', { target: t }, (r) => `Забанен: ${r.nick}${r.id ? ' (ID ' + r.id + ')' : ''}`);
 };
 $('#admUnban').onclick = () => { const t = $('#admTarget').value.trim(); if (t) admin('unban', { target: t }, (r) => `Разбанен: ${r.nick}`); };
+const needTarget = () => { const t = $('#admTarget').value.trim(); if (!t) $('#admMsg').textContent = 'Впиши ник или выбери игрока из списка'; return t; };
+$('#admZero').onclick = () => {
+  const t = needTarget();
+  if (t && confirm(`Обнулить морковки игрока ${t}?`)) admin('zero', { target: t }, (r) => { if (r.nick === user.nick) showCarrots(0); return `${r.nick}: морковки обнулены`; });
+};
+$('#admRestrict').onclick = () => {
+  const t = needTarget(); if (!t) return;
+  const kinds = [...$$('#admKinds input:checked')].map((c) => c.value);
+  if (!kinds.length) return ($('#admMsg').textContent = 'Отметь, что запретить');
+  const raw = $('#admTime').value.trim().replace(',', '.');
+  const minutes = raw === '' ? null : Number(raw) * Number($('#admUnit').value);
+  if (minutes !== null && !(minutes >= 0)) return ($('#admMsg').textContent = 'Время: число, например 30');
+  admin('restrict', { target: t, kinds, minutes }, (r) => {
+    const what = r.kinds.map((k) => BAN_TEXT[k]).join(', ');
+    return r.until ? `${r.nick}: запрещено ${what} ${untilText(r.until)}` : `${r.nick}: запрет снят (${what})`;
+  });
+};
+$('#admItemBan').onclick = () => {
+  const name = $('#admItemName').value.trim();
+  if (!name) return ($('#admMsg').textContent = 'Впиши название одежды');
+  if (confirm(`Забанить «${name}» навсегда?`)) banItem({ name });
+};
+async function banItem(body) {
+  await admin('hide-item', body, (r) => `Забанено: «${r.name}»${r.count > 1 ? ' × ' + r.count : ''}`);
+  await loadCommunity(); loadAdminItems(); await refreshMe();
+}
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const emptyNote = (box, text) => box.replaceChildren(el('p', text, 'note'));
+async function loadAdminItems() {
+  const box = $('#admItems');
+  try { community = (await api('/api/shop')).items; } catch { return emptyNote(box, 'Список не загрузился'); }
+  const q = $('#admItemName').value.trim().toLowerCase();
+  const list = community.filter((i) => i.name.toLowerCase().includes(q));
+  if (!list.length) return emptyNote(box, 'Одежды нет');
+  box.replaceChildren(...list.map((i) => {
+    const row = el('div', null, 'my-game'), t = el('div'), b = el('button', '🚫 Забанить');
+    t.append(el('b', `${MADE_ICON[i.kind]} ${i.name}`), el('small', 'от ' + i.owner));
+    b.type = 'button'; b.onclick = () => { if (confirm(`Забанить «${i.name}» навсегда?`)) banItem({ id: i.id }); };
+    row.append(t, b); return row;
+  }));
+}
+let admPlayers = [];
+function showAdminPlayers() {
+  const box = $('#admPlayers'), q = $('#admTarget').value.trim().toLowerCase();
+  const exact = admPlayers.some((p) => p.nick.toLowerCase() === q || String(p.id) === q);
+  const list = admPlayers.filter((p) => !q || exact || p.nick.toLowerCase().includes(q) || String(p.id).startsWith(q));
+  if (!list.length) return emptyNote(box, 'Никого не нашлось');
+  box.replaceChildren(...list.map((p) => {
+    const row = el('div', null, 'my-game'), t = el('div'), b = el('button', 'Выбрать');
+    const bans = Object.entries(p.bans).map(([k, v]) => `${BAN_TEXT[k]} ${untilText(v)}`);
+    t.append(el('b', `${p.nick}${p.admin ? ' 🛠' : ''}${p.banned ? ' ⛔' : ''}`), el('small', `ID ${p.id} · ${p.carrots} 🥕${p.banned ? ' · забанен' : ''}${bans.length ? ' · запрет: ' + bans.join(', ') : ''}`));
+    b.type = 'button'; b.onclick = () => { $('#admTarget').value = p.nick; $('#admMsg').textContent = `Выбран игрок ${p.nick}`; showAdminPlayers(); $('#admTarget').scrollIntoView({ block: 'center' }); };
+    row.append(t, b); return row;
+  }));
+}
+async function loadAdminPlayers() {
+  try { admPlayers = (await api('/api/admin/players')).players; showAdminPlayers(); } catch { emptyNote($('#admPlayers'), 'Список не загрузился'); }
+}
+$('#admTarget').oninput = showAdminPlayers;
+$('#admItemName').oninput = loadAdminItems;
 $$('[data-reset]').forEach((b) => b.onclick = () => {
   const room = b.dataset.reset, name = { obby: 'Обби', fish: 'Рыбалки', jail: 'Тюряги', all: 'всех плейсов' }[room];
   if (confirm(`Выкинуть всех игроков из ${name}?`)) admin('reset', { room }, (r) => `Выкинуто игроков: ${r.kicked}`);
@@ -420,7 +509,7 @@ function setSettingsTab(t) {
   $$('#setTabs [data-st]').forEach((b) => b.classList.toggle('on', b.dataset.st === t));
   $$('[data-sp]').forEach((p) => p.hidden = p.dataset.sp !== t);
   if (t === 'create') loadGames();
-  if (t === 'admin') { pollAdminGames(); }
+  if (t === 'admin') { pollAdminGames(); loadAdminPlayers(); loadAdminItems(); }
 }
 $$('#setTabs [data-st]').forEach((b) => b.onclick = () => setSettingsTab(b.dataset.st));
 
@@ -452,6 +541,7 @@ function openGame(g) {
   $('#ugcpage').hidden = false; showOnline();
 }
 async function playGame(g) {
+  if (await blocked('games')) return;
   try {
     const r = await api('/api/game/get', { id: g.id });
     await flush();
@@ -484,11 +574,13 @@ function openStudio(game, data) {
     onUser(u) { if (u) { Object.assign(user, u); showCarrots(user.carrots); } },
     onExit: () => { openPage('settings'); setSettingsTab('create'); loadGames(); } });
 }
-$('#createGame').onclick = () => {
+$('#createGame').onclick = async () => {
+  if (await blocked('create')) return;
   if (mine.length >= 5) return toast('Можно хранить не больше 5 игр. Удали ненужную');
   ugLoading('Создаём игру…', 10_000, () => openStudio(null, null));
 };
 async function editGame(g) {
+  if (await blocked('create')) return;
   try {
     const r = await api('/api/game/get', { id: g.id });
     ugLoading('Открываем игру…', 3000, () => openStudio(r.game, r.data));

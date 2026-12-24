@@ -27,7 +27,7 @@ const Studio = (() => {
     root.append(canvas,
       h('div', { id: 'stTop' },
         h('button', { type: 'button', onclick: () => leave() }, '←'),
-        h('button', { type: 'button', id: 'stAIBtn', onclick: () => { const p = $('#stAI'); p.hidden = !p.hidden; } }, '🤖 Помощник'),
+        h('button', { type: 'button', id: 'stHelpBtn', onclick: () => helpDialog() }, '❓ Подсказки'),
         h('b', { id: 'stName' }, ''),
         h('button', { type: 'button', onclick: () => test() }, '▶ Тест'),
         h('button', { type: 'button', onclick: () => save(true) }, '💾'),
@@ -35,12 +35,6 @@ const Studio = (() => {
       h('div', { id: 'stJoyL', class: 'st-joy' }, h('i')), h('div', { id: 'stJoyR', class: 'st-joy' }, h('i')),
       h('div', { id: 'stPanel' }, h('div', { id: 'stTabs' }), h('div', { id: 'stBody' })),
       h('div', { id: 'stUI' }),
-      h('div', { id: 'stAI', hidden: true },
-        h('div', { class: 'ai-head' }, h('b', {}, '🤖 Помощник'), h('button', { type: 'button', onclick: () => { $('#stAI').hidden = true; } }, '✕')),
-        h('div', { id: 'stAILog' }),
-        h('div', { class: 'ai-form' },
-          h('textarea', { id: 'stAIText', rows: 2, maxlength: 1000, placeholder: 'Например: построй корабль' }),
-          h('button', { type: 'button', id: 'stAISend', onclick: () => askHelper() }, '➤'))),
       h('div', { id: 'stModal', hidden: true }));
     document.body.append(root);
     bindCanvas(); bindJoy($('#stJoyL'), joyL); bindJoy($('#stJoyR'), joyR);
@@ -226,22 +220,30 @@ const Studio = (() => {
     }));
   }
 
-  /* ---------- чат с помощником ---------- */
-  function aiSay(cls, text, ...extra) {
-    const log = $('#stAILog'), m = h('div', { class: 'ai-msg ' + cls }, text, ...extra);
-    log.append(m); log.scrollTop = log.scrollHeight; return m;
-  }
-  function askHelper() {
-    const input = $('#stAIText'), text = input.value.trim().slice(0, 1000);
-    if (!text) return;
-    input.value = '';
-    aiSay('me', text);
-    const selected = tab === 'blocks' && sel >= 0 ? { block: sel + 1 } : tab === 'npc' && selNpc >= 0 ? { npc: selNpc + 1 } : null;
-    const res = Helper.run(U, text, data, { x: cam.tx, z: cam.tz }, selected);
-    const before = JSON.stringify(data), done = U.applyOps(data, res.ops);
-    const undo = done ? h('button', { type: 'button', onclick: (e) => { Object.assign(data, JSON.parse(before)); touch(); panel(); e.target.disabled = true; e.target.textContent = 'Отменено'; } }, '↩ Отменить') : null;
-    aiSay('bot', res.reply, undo ? h('div', {}, undo) : null);
-    if (done) { touch(); panel(); }
+  /* ---------- подсказки: чем и как пользоваться ---------- */
+  const HELP = [
+    ['👆 Как смотреть и двигать', ['Левый джойстик — ходить по месту, правый — крутить камеру.', 'Два пальца — приблизить или отдалить.', 'Тяни блок или персонажа пальцем, чтобы передвинуть.', '⇅ — свернуть или развернуть окно.']],
+    ['🧱 Блоки', ['Выбери блок, цветок, лаву, батут, монету и нажми на платформу.', '«👆 Выбрать» и нажми на блок: меняй цвет, размер, высоту, копируй или удаляй.', 'Поставь «Старт», где появляется игрок, и «Финиш», где победа.']],
+    ['🔤 UI', ['Надпись, кнопка и счётчик очков появятся на экране игрока.', 'Их можно тянуть пальцем прямо по экрану редактора.', 'Кнопке можно дать действия или код Python.']],
+    ['🧍 Персонажи', ['«➕ Персонаж», потом имя, что говорит, цвета и размер.', '«Свои детали» — шапка, рога, хвост.', 'Чтобы ходил за игроком: «🐍 Python» и напиши self.follow(player, 4)']],
+    ['📜 Скрипты', ['Простые действия: при старте, по таймеру или по очкам.', '🐍 Python — настоящий код. Кнопка «📖 Команды» покажет, что можно писать.']],
+    ['⚙️ Игра', ['Название, цвет неба и платформы, размер, 50 звуков.']],
+    ['▶ Проверить и выложить', ['«▶ Тест» — сыграть самому, «💾» — сохранить.', '«🚀 Выложить» стоит 100 🥕, игру сначала проверяет админ.']]
+  ];
+  function helpDialog() {
+    const link = 'https://morkovblox.onrender.com/';
+    modal([h('h3', {}, '❓ Подсказки'),
+      ...HELP.map(([title, lines]) => h('details', { class: 'st-help' }, h('summary', {}, title), h('ul', {}, lines.map((l) => h('li', {}, l))))),
+      h('div', { class: 'st-help st-helpai' }, h('b', {}, '🙋 Не умеешь пользоваться? Попроси Google Ассистент'),
+        h('p', {}, 'На телефоне он теперь называется Gemini. Открой его и сделай так:'),
+        h('ol', {},
+          h('li', {}, 'Скинь ему ссылку на Морковьблокс: ', h('span', { class: 'st-link' }, link)),
+          h('li', {}, 'Сделай скриншоты редактора и прикрепи их, чтобы он разобрался.'),
+          h('li', {}, 'Напиши, что хочешь сделать. Например: «Как сделать, чтобы дракон ходил за игроком?»')),
+        h('p', { class: 'note' }, 'Пароль и другие личные данные не отправляй.'),
+        h('button', { type: 'button', onclick: (e) => { const b = e.target; navigator.clipboard?.writeText(link).then(() => { b.textContent = 'Ссылка скопирована ✓'; }, () => opts.notify('Скопируй ссылку вручную')); } }, '📋 Скопировать ссылку')),
+      h('button', { type: 'button', class: 'big', onclick: closeModal }, 'Понятно')]);
+    $('#stModal .st-card').scrollTop = 0;
   }
 
   function loop(stamp) {
@@ -482,8 +484,7 @@ const Studio = (() => {
     data = options.data || U.blank(); data.npcs ||= []; data.hero ||= null; data.ui ||= []; data.scripts ||= []; data.blocks.forEach((b) => { b.code ||= ''; });
     PyHost.ensure(); cam = { tx: 0, ty: 0, tz: 0, dist: 24, yaw: 0.6, pitch: 0.75 }; tool = 'select'; tab = 'blocks'; sel = selNpc = selUi = selScr = -1; dirty = false; testing = false;
     $('#stModal').hidden = true; root.hidden = false; active = true;
-    uiDrag = null; $('#stAI').hidden = true; $('#stAILog').replaceChildren(); $('#stAIText').value = '';
-    aiSay('bot', 'Привет! Напиши, что сделать, и я примусь за работу. Например: «построй корабль, 3 пальмы и сделай море» или «стань пиратом». Напиши «помощь», чтобы увидеть больше.');
+    uiDrag = null;
     panel(); frame = requestAnimationFrame(loop);
   }
   const stop = () => { active = false; cancelAnimationFrame(frame); if (root) root.hidden = true; };

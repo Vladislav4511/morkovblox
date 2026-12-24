@@ -95,13 +95,37 @@
       </div>
       <div data-sp="admin" class="pane" hidden>
         <h2>🛠 Админ-панель</h2>
-        <label>ID или ник игрока <input id="admTarget" autocomplete="off" placeholder="Например, 660"></label>
+        <label>Ник или ID игрока <input id="admTarget" autocomplete="off" placeholder="Впиши или выбери из списка"></label>
+        <div id="admPlayers" class="adm-list"></div>
     <div class="tabs">
       <button type="button" id="admBan" class="big">Забанить</button>
       <button type="button" id="admUnban">Разбанить</button>
     </div>
     <label>Сколько морковок выдать <input id="admAmount" type="number" inputmode="numeric" min="1" step="1" placeholder="Например, 100"></label>
     <button type="button" id="admGive" class="big">🥕 Выдать морковки</button>
+    <button type="button" id="admZero" class="big danger">0️⃣ Обнулить морковки</button>
+
+    <div class="adm-box">
+      <h3>⛔ Запреты для игрока</h3>
+      <div id="admKinds" class="adm-checks">
+        <label><input type="checkbox" value="obby"> Обби</label>
+        <label><input type="checkbox" value="fish"> Рыбалка</label>
+        <label><input type="checkbox" value="jail"> Тюряга</label>
+        <label><input type="checkbox" value="games"> Игры игроков</label>
+        <label><input type="checkbox" value="catalog"> Создавать в каталоге</label>
+        <label><input type="checkbox" value="create"> Create</label>
+      </div>
+      <label>На сколько (пусто — навсегда, 0 — снять) <input id="admTime" inputmode="decimal" autocomplete="off" placeholder="Например, 30"></label>
+      <label>Время в <select id="admUnit"><option value="1">минутах</option><option value="60">часах</option><option value="1440">днях</option></select></label>
+      <button type="button" id="admRestrict" class="big">Применить</button>
+    </div>
+
+    <div class="adm-box">
+      <h3>👕 Бан одежды</h3>
+      <label>Название одежды <input id="admItemName" autocomplete="off" placeholder="Название из каталога"></label>
+      <button type="button" id="admItemBan" class="big">🚫 Забанить по названию</button>
+      <div id="admItems" class="adm-list"></div>
+    </div>
     <p class="note">Сбросить сервер (всех выкинет без сообщений). Какой именно:</p>
     <div class="tabs">
       <button type="button" data-reset="obby">Обби</button>
@@ -109,8 +133,7 @@
       <button type="button" data-reset="jail">Тюряга</button>
       <button type="button" data-reset="all">Оба</button>
     </div>
-    <p class="note">Вещь, которая не подходит, банится в магазине: у админа рядом с каждой вещью игроков есть кнопка 🚫.</p>
-    <p id="admMsg" class="note"></p>
+        <p id="admMsg" class="note"></p>
   
     <h3>🎮 Игры на проверке</h3>
     <div id="admGames" class="adm-games"><p class="note">Пока нет</p></div>
@@ -323,8 +346,6 @@
 <script src="/ugc.js"></script>
 <script src="/pyscript.js"></script>
 <script src="/pyhost.js"></script>
-<script src="/library.js"></script>
-<script src="/helper.js"></script>
 <script src="/studio.js"></script>
 <script src="/ugcplay.js"></script>
 <script src="/fish.js"></script>

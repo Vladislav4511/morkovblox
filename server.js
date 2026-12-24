@@ -7,7 +7,7 @@ const scrypt = promisify(crypto.scrypt);
 
 const PORT = process.env.PORT || 3000;
 // Только эти файлы отдаются браузеру
-const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js', 'maker.js', 'sound.js', 'gamemenu.js', 'jailmap.js', 'jailgame.js', 'ugc.js', 'pyscript.js', 'pyhost.js', 'pyworker.js', 'pybridge.py', 'studio.js', 'library.js', 'helper.js', 'ugcplay.js'];
+const PAGES = ['index.html', 'style.css', 'app.js', 'avatar.js', 'anim.js', 'level.js', 'game.js', 'fish.js', 'maker.js', 'sound.js', 'gamemenu.js', 'jailmap.js', 'jailgame.js', 'ugc.js', 'pyscript.js', 'pyhost.js', 'pyworker.js', 'pybridge.py', 'studio.js', 'ugcplay.js'];
 // убираем пробелы, кавычки и «ИМЯ=», если они попали в значение при копировании
 const env = (name) => (process.env[name] || '').trim()
   .replace(new RegExp('^' + name + '\\s*=\\s*'), '').replace(/^["']|["']$/g, '').trim();
@@ -234,7 +234,14 @@ function rollFish(level) {
   return pickW({ yellow: 65, carp: 35 });
 }
 
+// запреты от админа: u.bans[вид] = время окончания или -1 (навсегда)
+const BAN_NAMES = { obby: 'играть в Обби', fish: 'играть в Рыбалку', jail: 'играть в Тюрягу и Бандитов', games: 'играть в игры игроков', catalog: 'создавать вещи для каталога', create: 'создавать игры (Create)' };
+const banUntil = (u, k) => { const t = u?.bans?.[k]; return t === -1 || t > Date.now() ? t : 0; };
+const activeBans = (u) => Object.fromEntries(Object.keys(BAN_NAMES).map((k) => [k, banUntil(u, k)]).filter(([, t]) => t));
+const banned = (res, u, k) => (banUntil(u, k) ? (send(res, 403, { error: `Админ запретил тебе ${BAN_NAMES[k]}` }), true) : false);
+
 const publicUser = (u) => ({
+  bans: activeBans(u),
   nick: u.nick, id: u.id, admin: isAdmin(u), avatar: cleanAvatar(u.avatar, u.owned), settings: u.settings, carrots: u.carrots || 0, owned: (u.owned || []).filter((id) => !String(id).startsWith('c_') || shopData.items[id]),
   ownedItems: Object.fromEntries((u.owned || []).filter((id) => shopData.items[id]).map((id) => [id, pubItem(shopData.items[id])])),
   fishing: fishView(u)
@@ -308,6 +315,7 @@ function withGames(change) {
 }
 const saveIdx = () => store.save('games', gamesIdx);
 const gameMeta = (g) => ({ id: g.id, name: g.name, desc: g.desc, emoji: g.emoji, owner: g.owner, status: g.status, img: !!g.img, at: g.at });
+const banKind = (room) => (String(room).startsWith('g:') ? 'games' : String(room).startsWith('jail') ? 'jail' : room);
 const gameOnline = (id) => [...players.values()].filter((p) => p.room === 'g:' + id).length;
 
 // проверка и очистка игры: всё, что не подходит, выкидываем, числа ограничиваем
@@ -436,14 +444,46 @@ async function api(req, res, url) {
       const total = await withUser(tkey, async (u) => { u.carrots = Math.min(10_000_000, (u.carrots || 0) + n); await store.save(tkey, u); return u.carrots; });
       return send(res, 200, { ok: true, nick: target.nick, id: target.id ?? null, given: n, total });
     }
-    if (url === '/api/admin/hide-item') {
-      const id = String(body.id ?? '');
-      if (!shopData.items[id]) return send(res, 404, { error: 'Такой вещи уже нет' });
+    if (url === '/api/admin/hide-item') { // вещь по id (из списка) или по названию
+      const name = String(body.name ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const ids = body.id ? [String(body.id)].filter((x) => shopData.items[x]) : name ? shopData.order.filter((x) => shopData.items[x]?.name.toLowerCase() === name) : [];
+      if (!ids.length) return send(res, 404, { error: name ? 'Одежды с таким названием нет' : 'Такой вещи уже нет' });
+      const gone = ids.map((x) => shopData.items[x].name);
       await withShop(async () => {
-        delete shopData.items[id]; shopData.order = shopData.order.filter((x) => x !== id);
+        for (const id of ids) delete shopData.items[id];
+        shopData.order = shopData.order.filter((x) => !ids.includes(x));
         await store.save('shop', shopData);
       });
-      return send(res, 200, { ok: true });
+      return send(res, 200, { ok: true, count: ids.length, name: gone[0] });
+    }
+    if (url === '/api/admin/players') {
+      const keys = [...new Set(Object.values(meta.ids))].slice(-300);
+      const users = (await Promise.all(keys.map((k) => store.get(k).catch(() => null)))).filter(Boolean);
+      return send(res, 200, { players: users.map((u) => ({ nick: u.nick, id: u.id ?? null, carrots: u.carrots || 0, banned: !!u.banned, admin: isAdmin(u), bans: activeBans(u) })).sort((a, b) => a.nick.localeCompare(b.nick, 'ru')) });
+    }
+    if (url === '/api/admin/zero' || url === '/api/admin/restrict') {
+      const t = String(body.target ?? '').trim().replace(/^#/, '');
+      const tkey = /^\d+$/.test(t) ? meta.ids[t] : t ? userKey(t) : null;
+      const target = tkey && await store.get(tkey);
+      if (!target) return send(res, 404, { error: 'Такого игрока нет' });
+      if (url === '/api/admin/zero') {
+        await withUser(tkey, async (u) => { u.carrots = 0; await store.save(tkey, u); });
+        return send(res, 200, { ok: true, nick: target.nick });
+      }
+      if (isAdmin(target)) return send(res, 400, { error: 'Админу запретить нельзя' });
+      const kinds = (Array.isArray(body.kinds) ? body.kinds : []).filter((k) => Object.hasOwn(BAN_NAMES, k));
+      if (!kinds.length) return send(res, 400, { error: 'Отметь, что запретить' });
+      // минуты: пусто — навсегда, 0 — снять
+      const forever = body.minutes == null || body.minutes === '', minutes = Number(body.minutes);
+      if (!forever && !(minutes >= 0 && minutes <= 5_256_000)) return send(res, 400, { error: 'Время: число от 0' });
+      const until = forever ? -1 : minutes === 0 ? 0 : Date.now() + Math.round(minutes * 60_000);
+      await withUser(tkey, async (u) => {
+        u.bans = activeBans(u);
+        for (const k of kinds) if (until) u.bans[k] = until; else delete u.bans[k];
+        await store.save(tkey, u);
+      });
+      if (until) kick((o) => o.key === tkey && kinds.includes(banKind(o.room))); // если играет прямо сейчас — в меню
+      return send(res, 200, { ok: true, nick: target.nick, kinds, until });
     }
     if (url === '/api/admin/games') {
       const list = gamesIdx.order.map((id) => gamesIdx.games[id]).filter(Boolean);
@@ -483,6 +523,7 @@ async function api(req, res, url) {
 
   /* ---- игры игроков ---- */
   if (req.method === 'POST' && url === '/api/game/save') {
+    if (banned(res, user, 'create')) return;
     const body = await readBody(req, 220_000);
     const { data, error } = cleanGameData(body.data);
     if (error) return send(res, 400, { error });
@@ -528,6 +569,7 @@ async function api(req, res, url) {
     });
   }
   if (req.method === 'POST' && url === '/api/game/publish') {
+    if (banned(res, user, 'create')) return;
     const body = await readBody(req, 220_000);
     const name = String(body.name ?? '').replace(/\s+/g, ' ').trim(), desc = String(body.desc ?? '').replace(/\s+/g, ' ').trim();
     if (name.length < 2 || name.length > 24) return send(res, 400, { error: 'Название: от 2 до 24 символов' });
@@ -594,6 +636,7 @@ async function api(req, res, url) {
   if (req.method === 'GET' && url === '/api/shop')
     return send(res, 200, { items: shopData.order.map((id) => pubItem(shopData.items[id])) });
   if (req.method === 'POST' && url === '/api/create') {
+    if (banned(res, user, 'catalog')) return;
     const { def, error } = cleanDesign(await readBody(req, 260_000));
     if (error) return send(res, 400, { error });
     return withUser(key, async (u) => {
@@ -803,6 +846,7 @@ async function onMessage(socket, m) {
   const session = await auth(m.token);
   if (!session || socket.destroyed || [...players.values()].filter((o) => !o.bot).length >= 300) return drop(socket, 4003);
   const { user, key } = session;
+  if (banUntil(user, m.room === 'game' ? 'games' : m.room === 'fish' || m.room === 'jail' ? m.room : 'obby')) return drop(socket, 4010);
   for (const [other, o] of players) if (o.key === key) drop(other, 4001);
   let room = m.room === 'fish' ? 'fish' : m.room === 'jail' && jail ? jail.assign().room : 'obby';
   if (m.room === 'game') { // игра игрока: только опубликованная (или своя / админу на проверку)

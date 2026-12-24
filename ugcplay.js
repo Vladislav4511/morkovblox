@@ -540,7 +540,7 @@ const Play = (() => {
     };
     ws.onclose = (e) => {
       if (!active) return;
-      if (e.code === 4010 || e.code === 4003) { opts.notify(e.code === 4010 ? 'Игру убрали' : 'Сервер игры переполнен'); leave(true); return; }
+      if (e.code === 4010 || e.code === 4003) { opts.notify(e.code === 4010 ? 'Игру убрали или админ закрыл тебе доступ' : 'Сервер игры переполнен'); leave(true); return; }
       retryTimer = setTimeout(connect, 2000);
     };
   }
